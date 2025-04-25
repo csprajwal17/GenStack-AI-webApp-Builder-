@@ -1,30 +1,48 @@
+
 'use client';
 
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import { websiteBlueprintGeneration, type WebsiteBlueprintGenerationOutput } from '@/ai/flows/website-blueprint-generation';
+import { modifyWebsiteCode, type ModifyWebsiteCodeInput } from '@/ai/flows/modify-website-code'; // Import modification flow
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input'; // Input might not be used, but kept for potential future use
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { FileText, Folder, Download, Loader2, Eye, ExternalLink } from 'lucide-react'; // Added ExternalLink icon
+import { FileText, Folder, Download, Loader2, Eye, ExternalLink, Wand2 } from 'lucide-react'; // Added Wand2 icon for modify
 import { useToast } from '@/hooks/use-toast';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogClose,
+} from "@/components/ui/dialog"
+
 
 export default function Home() {
   const [prompt, setPrompt] = useState('');
   const [blueprint, setBlueprint] = useState<WebsiteBlueprintGenerationOutput | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isModifying, setIsModifying] = useState(false); // State for modification loading
+  const [modificationFeedback, setModificationFeedback] = useState('');
+  const [isModifyDialogOpen, setIsModifyDialogOpen] = useState(false);
+  const [originalPrompt, setOriginalPrompt] = useState(''); // Store the initial prompt
   const { toast } = useToast();
 
   const handleGenerateBlueprint = async (event: FormEvent) => {
     event.preventDefault();
     setIsLoading(true);
     setBlueprint(null); // Clear previous blueprint
+    setOriginalPrompt(prompt); // Store the prompt used for generation
 
     try {
       const result = await websiteBlueprintGeneration({ prompt });
@@ -47,6 +65,49 @@ export default function Home() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleModifyCode = async () => {
+     if (!blueprint || !modificationFeedback || !originalPrompt) {
+       toast({
+         variant: "destructive",
+         title: "Error",
+         description: "Missing blueprint, feedback, or original prompt to modify.",
+       });
+       return;
+     }
+     setIsModifying(true);
+
+     try {
+        const modificationInput: ModifyWebsiteCodeInput = {
+            originalPrompt: originalPrompt,
+            currentCodeSnippets: blueprint.codeSnippets,
+            userFeedback: modificationFeedback,
+            currentWebsiteStructure: blueprint.websiteStructure, // Pass current structure
+            currentPreviewHtml: blueprint.previewHtml, // Pass current preview
+        };
+        const result = await modifyWebsiteCode(modificationInput);
+        setBlueprint(result); // Update blueprint with modifications
+        setModificationFeedback(''); // Clear feedback input
+        setIsModifyDialogOpen(false); // Close the dialog
+        toast({
+            title: "Code Modified",
+            description: "Your website code has been updated based on your feedback.",
+        });
+     } catch (error) {
+        console.error('Error modifying code:', error);
+        let errorMessage = "Failed to modify code. Please try again.";
+        if (error instanceof Error) {
+            errorMessage = error.message;
+        }
+        toast({
+            variant: "destructive",
+            title: "Modification Error",
+            description: errorMessage,
+        });
+     } finally {
+        setIsModifying(false);
+     }
   };
 
   const handleExportCode = () => {
@@ -145,6 +206,13 @@ export default function Home() {
     );
   };
 
+   // Reset modification feedback when dialog is closed
+  useEffect(() => {
+    if (!isModifyDialogOpen) {
+      setModificationFeedback('');
+    }
+  }, [isModifyDialogOpen]);
+
 
   return (
     <div className="container mx-auto grid min-h-screen grid-cols-1 gap-8 p-4 md:grid-cols-2 md:p-8">
@@ -167,11 +235,12 @@ export default function Home() {
                 onChange={(e) => setPrompt(e.target.value)}
                 className="mt-1 min-h-[150px] rounded-md border p-2 shadow-sm focus:ring-accent focus:border-accent"
                 required
+                disabled={isLoading || isModifying} // Disable while loading or modifying
               />
             </div>
             <Button
               type="submit"
-              disabled={isLoading || !prompt}
+              disabled={isLoading || isModifying || !prompt}
               className="w-full rounded-md bg-primary text-primary-foreground hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 flex items-center justify-center gap-2 transition-opacity duration-300"
             >
               {isLoading ? (
@@ -189,35 +258,101 @@ export default function Home() {
 
       {/* Right Column: Blueprint Visualization and Code Export */}
       <Card className="shadow-lg flex flex-col">
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <div className="flex-1">
             <CardTitle className="text-2xl font-semibold">Website Blueprint</CardTitle>
-            <CardDescription>Visualize the structure, preview, and export the code.</CardDescription>
+            <CardDescription>Visualize the structure, preview, modify, and export the code.</CardDescription>
           </div>
-          <Button
-            onClick={handleExportCode}
-            disabled={!blueprint || isLoading}
-            variant="outline"
-            size="sm"
-            className="rounded-md border border-primary text-primary hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 transition-opacity duration-300"
-          >
-            <Download className="mr-2 h-4 w-4" />
-            Export Code
-          </Button>
+          <div className="flex gap-2">
+             {/* Modify Code Dialog Trigger */}
+             <Dialog open={isModifyDialogOpen} onOpenChange={setIsModifyDialogOpen}>
+                <DialogTrigger asChild>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!blueprint || isLoading || isModifying}
+                        className="rounded-md border border-primary text-primary hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 transition-opacity duration-300"
+                    >
+                        <Wand2 className="mr-2 h-4 w-4" />
+                        Modify Code
+                    </Button>
+                </DialogTrigger>
+                <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                    <DialogTitle>Modify Website Code</DialogTitle>
+                    <DialogDescription>
+                        Describe the changes you want to make to the generated code. Be specific about errors or desired adjustments.
+                    </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                        <div className="grid grid-cols-4 items-center gap-4">
+                            <Label htmlFor="feedback" className="text-right col-span-1">
+                                Feedback
+                            </Label>
+                            <Textarea
+                            id="feedback"
+                            value={modificationFeedback}
+                            onChange={(e) => setModificationFeedback(e.target.value)}
+                            placeholder="e.g., 'Fix the alignment on the header component', 'Change the primary button color in page.tsx', 'Add a contact form to the about page.'"
+                            className="col-span-3 min-h-[100px]"
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                     <DialogClose asChild>
+                        <Button type="button" variant="secondary" disabled={isModifying}>
+                            Cancel
+                        </Button>
+                    </DialogClose>
+                    <Button
+                        type="button"
+                        onClick={handleModifyCode}
+                        disabled={isModifying || !modificationFeedback}
+                        className="flex items-center gap-2"
+                    >
+                        {isModifying ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Applying Changes...
+                            </>
+                        ) : (
+                           <>
+                             <Wand2 className="h-4 w-4" />
+                             Apply Changes
+                           </>
+                        )}
+                    </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+             {/* Export Code Button */}
+            <Button
+                onClick={handleExportCode}
+                disabled={!blueprint || isLoading || isModifying}
+                variant="outline"
+                size="sm"
+                className="rounded-md border border-primary text-primary hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 transition-opacity duration-300"
+            >
+                <Download className="mr-2 h-4 w-4" />
+                Export Code
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="flex-grow overflow-hidden">
           <ScrollArea className="h-[calc(100vh-220px)] rounded-md border p-4 bg-secondary/50">
-            {isLoading && (
+            {(isLoading || isModifying) && ( // Show loader for both generation and modification
               <div className="flex h-full items-center justify-center">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <p className="ml-2 text-primary">{isModifying ? 'Applying modifications...' : 'Generating blueprint...'}</p>
               </div>
             )}
-            {!isLoading && !blueprint && (
+            {!isLoading && !isModifying && !blueprint && (
               <div className="flex h-full items-center justify-center text-center text-muted-foreground">
                 <p>Enter a prompt and click "Generate Blueprint" to see your website details here.</p>
               </div>
             )}
-            {blueprint && (
+            {blueprint && !(isLoading || isModifying) && ( // Only show blueprint when not loading/modifying
               <Accordion type="single" collapsible defaultValue="structure" className="w-full">
                 <AccordionItem value="structure">
                   <AccordionTrigger className="text-lg font-medium text-primary hover:no-underline">
@@ -241,7 +376,7 @@ export default function Home() {
                             e.stopPropagation(); // Prevent accordion from toggling
                             handleOpenPreviewInNewTab();
                           }}
-                          disabled={!blueprint?.previewHtml || isLoading}
+                          disabled={!blueprint?.previewHtml || isLoading || isModifying}
                           className="ml-auto h-6 w-6 text-primary hover:bg-primary/10"
                           aria-label="Open preview in new tab"
                         >
@@ -291,3 +426,4 @@ export default function Home() {
     </div>
   );
 }
+

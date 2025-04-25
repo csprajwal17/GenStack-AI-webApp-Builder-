@@ -1,3 +1,4 @@
+
 /**
  * @fileoverview This file configures the Genkit development server
  * by importing and configuring the AI flows defined in the project.
@@ -8,6 +9,7 @@ import {configureGenkit} from 'genkit';
 
 // Import AI flows
 import {websiteBlueprintGeneration} from './flows/website-blueprint-generation';
+import {modifyWebsiteCode} from './flows/modify-website-code'; // Import the new flow
 
 export default configureGenkit({
   plugins: [
@@ -22,5 +24,9 @@ export default configureGenkit({
   // Enable OpenTelemetry for tracing and monitoring in development
   enableTracingAndMetrics: true,
   // List of AI flows available in the development server
-  flows: [websiteBlueprintGeneration],
+  flows: [
+    websiteBlueprintGeneration,
+    modifyWebsiteCode // Add the new flow here
+   ],
 });
+

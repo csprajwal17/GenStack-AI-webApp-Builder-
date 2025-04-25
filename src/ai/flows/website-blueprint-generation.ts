@@ -1,3 +1,4 @@
+
 'use server';
 /**
  * @fileOverview Generates a website blueprint and a preview HTML based on a user prompt.
@@ -19,11 +20,13 @@ export type WebsiteBlueprintGenerationInput = z.infer<typeof WebsiteBlueprintGen
 
 
 // Define the schema the AI *actually* outputs - Use an array for code snippets
+// Do NOT export schema objects from 'use server' files
 const AICodeSnippetSchema = z.object({
     filePath: z.string().min(1).describe("Full file path (e.g., 'src/app/page.tsx')"),
     codeContent: z.string().describe("Code content for the file")
 });
 
+// Do NOT export schema objects from 'use server' files
 const AIOutputSchema = z.object({
   websiteStructure: z.string().describe('A hierarchical structure of the website, including pages and components, using markdown lists.'),
   codeSnippets: z.array(AICodeSnippetSchema).describe('An array of objects, each containing a filePath and its corresponding codeContent.'),
@@ -32,6 +35,7 @@ const AIOutputSchema = z.object({
 
 
 // Define the final output structure expected by the application for code snippets
+// Do NOT export schema objects from 'use server' files
 const FinalOutputCodeSnippetsSchema = z.record(
     z.string().min(1).describe("File path (e.g., 'src/app/page.tsx')"), // Key: file path (ensure non-empty)
     z.string().describe("Code content for the file")  // Value: code content
@@ -41,6 +45,7 @@ export type FinalOutputCodeSnippets = z.infer<typeof FinalOutputCodeSnippetsSche
 
 
 // Define the final output type combining the structure, code snippets (as a record), and preview HTML
+// Do NOT export schema objects from 'use server' files
 const WebsiteBlueprintGenerationOutputSchema = z.object({
     websiteStructure: z.string(),
     codeSnippets: FinalOutputCodeSnippetsSchema, // Final output uses the record schema
@@ -97,13 +102,13 @@ Instructions:
         *   **Icons:** Use 'lucide-react' for icons (e.g., 'import { Home } from "lucide-react";'). Double-check icon names exist in the library.
     *   **Imports:** Ensure all necessary components, hooks, and utilities are imported correctly using relative paths (e.g., '@/components/ui/button', '@/components/Header').
     *   **Dependencies:** Use ONLY dependencies already available in a standard Next.js project with ShadCN setup (React, Next, Tailwind, clsx, tailwind-merge, lucide-react, ShadCN UI components, zod, genkit). Do **not** invent or assume other libraries.
-    *   **Runnable Code:** Prioritize generating code that is syntactically correct and runnable. Avoid overly complex logic initially.
+    *   **Runnable Code:** Prioritize generating code that is syntactically correct and runnable. Avoid overly complex logic initially. Make sure layout.tsx and page.tsx files always have default exports. Ensure components used in pages/layouts are imported.
 4.  **Generate HTML Preview:** Create a **self-contained HTML preview** ('previewHtml') based **only** on the structure and styles of the main page ('src/app/page.tsx').
     *   Translate React/JSX and Tailwind classes into basic HTML and **inline CSS styles**. Use HSL theme variables (e.g., 'style="background-color: hsl(var(--primary));"').
     *   Keep it simple: basic tags (div, p, h1, etc.). Use placeholder images ('https://picsum.photos/width/height').
     *   **Strictly No Scripts/External CSS:** Do not include <script> tags or <link> tags for external stylesheets.
     *   This preview is for direct rendering in an iframe 'srcdoc'.
-5.  **Output Format:** Return the website structure (markdown string in 'websiteStructure'), code snippets (**valid JSON array** in 'codeSnippets' with 'filePath' and 'codeContent'), and HTML preview ('previewHtml'). 'filePath' values must match the structure.
+5.  **Output Format:** Return the website structure (markdown string in 'websiteStructure'), code snippets (**valid JSON array** in 'codeSnippets' with 'filePath' and 'codeContent'), and HTML preview ('previewHtml'). 'filePath' values must match the structure. Ensure the output is valid JSON.
 
 Prompt: {{{prompt}}}
 `,
@@ -136,7 +141,7 @@ async input => {
     convertedCodeSnippets = parsedSnippets.reduce((acc, snippet) => {
         // Basic validation for filePath just in case
         if (snippet.filePath && typeof snippet.filePath === 'string' && snippet.filePath.trim() !== '') {
-            // Ensure generated layout/page files include basic React import if missing
+             // Ensure generated layout/page files include basic React import if missing
             const isPageOrLayout = snippet.filePath.endsWith('page.tsx') || snippet.filePath.endsWith('layout.tsx');
             let code = snippet.codeContent ?? '';
             if (isPageOrLayout && !code.includes("import React from 'react'")) {
@@ -146,6 +151,24 @@ async input => {
             if (snippet.filePath.endsWith('.tsx') && !isPageOrLayout && code.includes('<') && !code.includes("import React from 'react'")) {
                code = `import React from 'react';\n${code}`;
             }
+
+            // Ensure layout.tsx and page.tsx have default exports
+            if (isPageOrLayout && !/export\s+default\s+function/.test(code) && !/export\s+default\s+\w+;/.test(code)) {
+                // Attempt to add a basic default export if missing - This is a fallback and might not always be correct
+                console.warn(`Attempting to add missing default export to ${snippet.filePath}`);
+                const componentNameMatch = code.match(/(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*=\s*\(.*\)\s*=>)/); // Try matching function or const arrow function
+                const resolvedName = componentNameMatch ? (componentNameMatch[1] || componentNameMatch[2]) : null;
+
+                if (resolvedName) {
+                     code += `\n\nexport default ${resolvedName};`;
+                } else {
+                    // Add a very basic default export if no function name found
+                     const defaultCompName = snippet.filePath.endsWith('layout.tsx') ? 'Layout' : 'Page';
+                     code += `\n\nexport default function ${defaultCompName}() { return <div>Generated ${defaultCompName}</div>; }`;
+                     console.error(`Could not determine component name for default export in ${snippet.filePath}. Added a basic fallback.`);
+                }
+            }
+
 
             acc[snippet.filePath.trim()] = code;
         } else {
@@ -176,18 +199,60 @@ async input => {
      console.warn("Essential file 'src/app/layout.tsx' is missing in the generated blueprint.");
      // Optionally, throw an error or try to add a default one
      // throw new Error("Generation failed: Essential 'src/app/layout.tsx' is missing.");
+     // Let's add a basic default layout if missing
+     finalOutput.codeSnippets['src/app/layout.tsx'] = `import React from 'react';
+import './globals.css';
+import { Geist, Geist_Mono } from 'next/font/google';
+import { Toaster } from "@/components/ui/toaster";
+
+const geistSans = Geist({
+  variable: '--font-geist-sans',
+  subsets: ['latin'],
+});
+
+const geistMono = Geist_Mono({
+  variable: '--font-geist-mono',
+  subsets: ['latin'],
+});
+
+export const metadata = { // Basic metadata
+  title: 'Generated Site',
+  description: 'Website generated by AI',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body className={\`\${geistSans.variable} \${geistMono.variable} antialiased\`}>
+        {children}
+        <Toaster />
+      </body>
+    </html>
+  );
+}`;
   }
    if (!finalOutput.codeSnippets['src/app/page.tsx']) {
      console.warn("Essential file 'src/app/page.tsx' is missing in the generated blueprint.");
      // Optionally, throw an error
      // throw new Error("Generation failed: Essential 'src/app/page.tsx' is missing.");
-  }
+     // Add a basic default page
+     finalOutput.codeSnippets['src/app/page.tsx'] = `import React from 'react';
+
+export default function HomePage() {
+  return (
+    <main className="p-4">
+      <h1 className="text-2xl font-bold mb-4">Welcome</h1>
+      <p>Content generated by AI. Replace this with your actual page content.</p>
+    </main>
+  );
+}`;
+   }
 
 
   return finalOutput;
 });
 
-// Exporting types is allowed and necessary
-export type { WebsiteBlueprintGenerationOutput, WebsiteBlueprintGenerationInput, FinalOutputCodeSnippets };
-// Exporting the main async function wrapper is allowed
-// export { websiteBlueprintGeneration }; // Already exported above
+// Only export types and the async function from a 'use server' file.
+// Schemas were defined above but are not exported.
+// export type { WebsiteBlueprintGenerationOutput, WebsiteBlueprintGenerationInput, FinalOutputCodeSnippets }; // Already exported via top-level export statements
+
