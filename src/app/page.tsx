@@ -3,7 +3,7 @@
 import type { FormEvent } from 'react';
 import { useState } from 'react';
 import JSZip from 'jszip';
-import { saveAs } from 'file-saver'; // Requires `npm install file-saver @types/file-saver` if not already installed
+import { saveAs } from 'file-saver';
 import { websiteBlueprintGeneration, type WebsiteBlueprintGenerationOutput } from '@/ai/flows/website-blueprint-generation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { FileText, Folder, Download, Loader2 } from 'lucide-react';
+import { FileText, Folder, Download, Loader2, Eye } from 'lucide-react'; // Added Eye icon
 import { useToast } from '@/hooks/use-toast';
 
 export default function Home() {
@@ -35,10 +35,14 @@ export default function Home() {
       });
     } catch (error) {
       console.error('Error generating blueprint:', error);
+      let errorMessage = "Failed to generate blueprint. Please try again.";
+      if (error instanceof Error) {
+          errorMessage = error.message; // Display more specific error from flow if available
+      }
       toast({
         variant: "destructive",
         title: "Error",
-        description: "Failed to generate blueprint. Please try again.",
+        description: errorMessage,
       });
     } finally {
       setIsLoading(false);
@@ -61,9 +65,14 @@ export default function Home() {
       const pathParts = fileName.split('/');
       let currentFolder = zip;
       for (let i = 0; i < pathParts.length - 1; i++) {
-        currentFolder = currentFolder.folder(pathParts[i])!;
+        // Check if folder exists before creating
+        if (!currentFolder.folder(pathParts[i])) {
+            currentFolder = currentFolder.folder(pathParts[i])!;
+        } else {
+             currentFolder = currentFolder.folder(pathParts[i])!;
+        }
       }
-      currentFolder.file(pathParts[pathParts.length - 1], code);
+      currentFolder.file(pathParts[pathParts.length - 1], code || ''); // Ensure code is not undefined
     });
 
     zip.generateAsync({ type: 'blob' }).then((content) => {
@@ -83,47 +92,23 @@ export default function Home() {
   };
 
   // Helper function to render the blueprint structure recursively
-  const renderBlueprintStructure = (structure: any, level = 0): React.ReactNode => {
-    if (typeof structure === 'string') {
-        // Handle case where structure is a simple string (e.g., root level)
-        const lines = structure.split('\n').filter(line => line.trim() !== '');
-        return (
-          <ul className="space-y-1">
-            {lines.map((line, index) => {
-              const indent = line.search(/\S|$/); // Find first non-whitespace character index for indentation
-              const isFolder = line.trim().endsWith('/'); // Simple check if it might be a folder
-              const name = line.trim().replace(/\/$/, ''); // Remove trailing slash if present
-              return (
-                <li key={index} className="flex items-center" style={{ marginLeft: `${indent * 0.5}rem` }}>
-                  {isFolder ? <Folder className="mr-2 h-4 w-4 text-primary" /> : <FileText className="mr-2 h-4 w-4 text-muted-foreground" />}
-                  <span>{name}</span>
-                </li>
-              );
-            })}
-          </ul>
-        );
-    }
-
-    // If structure is an object (though the current output is a string)
-    return Object.entries(structure).map(([key, value]) => (
-      <li key={key} className="ml-${level * 4}">
-        <div className="flex items-center">
-            <Folder className="mr-2 h-4 w-4 text-primary" />
-            <span>{key}</span>
-        </div>
-        {typeof value === 'object' && value !== null && (
-          <ul className="mt-1 space-y-1">
-            {renderBlueprintStructure(value, level + 1)}
-          </ul>
-        )}
-         {typeof value === 'string' && (
-            <div className="ml-4 flex items-center text-sm text-muted-foreground">
-                <FileText className="mr-2 h-4 w-4" />
-                <span>{value}</span>
-            </div>
-         )}
-      </li>
-    ));
+  const renderBlueprintStructure = (structure: string): React.ReactNode => {
+    const lines = structure.split('\n').filter(line => line.trim() !== '');
+    return (
+      <ul className="space-y-1">
+        {lines.map((line, index) => {
+          const indent = line.search(/\S|$/); // Find first non-whitespace character index for indentation
+          const isFolder = line.trim().endsWith('/'); // Simple check if it might be a folder
+          const name = line.trim().replace(/\/$/, ''); // Remove trailing slash if present
+          return (
+            <li key={index} className="flex items-center" style={{ paddingLeft: `${indent * 0.5}rem` }}>
+              {isFolder ? <Folder className="mr-2 h-4 w-4 text-primary flex-shrink-0" /> : <FileText className="mr-2 h-4 w-4 text-muted-foreground flex-shrink-0" />}
+              <span className="truncate">{name}</span>
+            </li>
+          );
+        })}
+      </ul>
+    );
   };
 
 
@@ -143,7 +128,7 @@ export default function Home() {
               </Label>
               <Textarea
                 id="prompt"
-                placeholder="e.g., A blog about space exploration with sections for articles, photos, and contact."
+                placeholder="e.g., A simple portfolio website with a home page displaying projects and an about page."
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 className="mt-1 min-h-[150px] rounded-md border p-2 shadow-sm focus:ring-accent focus:border-accent"
@@ -169,11 +154,11 @@ export default function Home() {
       </Card>
 
       {/* Right Column: Blueprint Visualization and Code Export */}
-      <Card className="shadow-lg">
+      <Card className="shadow-lg flex flex-col">
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-2xl font-semibold">Website Blueprint</CardTitle>
-            <CardDescription>Visualize the structure and export the code.</CardDescription>
+            <CardDescription>Visualize the structure, preview, and export the code.</CardDescription>
           </div>
           <Button
             onClick={handleExportCode}
@@ -186,7 +171,7 @@ export default function Home() {
             Export Code
           </Button>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex-grow overflow-hidden">
           <ScrollArea className="h-[calc(100vh-220px)] rounded-md border p-4 bg-secondary/50">
             {isLoading && (
               <div className="flex h-full items-center justify-center">
@@ -195,14 +180,14 @@ export default function Home() {
             )}
             {!isLoading && !blueprint && (
               <div className="flex h-full items-center justify-center text-center text-muted-foreground">
-                <p>Enter a prompt and click "Generate Blueprint" to see your website structure here.</p>
+                <p>Enter a prompt and click "Generate Blueprint" to see your website details here.</p>
               </div>
             )}
             {blueprint && (
-              <Accordion type="single" collapsible className="w-full">
+              <Accordion type="single" collapsible defaultValue="structure" className="w-full">
                 <AccordionItem value="structure">
                   <AccordionTrigger className="text-lg font-medium text-primary hover:no-underline">
-                    Website Structure
+                     <Folder className="mr-2 h-5 w-5 text-primary" /> Website Structure
                   </AccordionTrigger>
                   <AccordionContent className="pl-4">
                     <div className="text-sm font-mono whitespace-pre-wrap">
@@ -210,9 +195,28 @@ export default function Home() {
                     </div>
                   </AccordionContent>
                 </AccordionItem>
+
+                {blueprint.previewHtml && (
+                 <AccordionItem value="preview">
+                    <AccordionTrigger className="text-lg font-medium text-primary hover:no-underline">
+                       <Eye className="mr-2 h-5 w-5 text-primary" /> Live Preview
+                    </AccordionTrigger>
+                    <AccordionContent className="pl-0">
+                       <div className="mt-2 border rounded-md overflow-hidden aspect-video bg-white">
+                          <iframe
+                              srcDoc={blueprint.previewHtml}
+                              title="Website Preview"
+                              className="w-full h-full border-0"
+                              sandbox="allow-same-origin" // Restrictive sandbox for security
+                          />
+                       </div>
+                    </AccordionContent>
+                  </AccordionItem>
+                )}
+
                 <AccordionItem value="code">
                   <AccordionTrigger className="text-lg font-medium text-primary hover:no-underline">
-                    Code Snippets
+                    <FileText className="mr-2 h-5 w-5 text-primary" /> Code Snippets
                   </AccordionTrigger>
                   <AccordionContent>
                     <Accordion type="multiple" className="w-full space-y-2">
