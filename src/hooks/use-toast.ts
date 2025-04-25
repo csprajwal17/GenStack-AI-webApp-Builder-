@@ -1,194 +1,198 @@
-"use client"
 
-// Inspired by react-hot-toast library
-import * as React from "react"
+ "use client"
 
-import type {
-  ToastActionElement,
-  ToastProps,
-} from "@/components/ui/toast"
+ // Inspired by react-hot-toast library
+ import * as React from "react"
+ import type { saveAs } from 'file-saver'; // Import type only if needed
 
-const TOAST_LIMIT = 1
-const TOAST_REMOVE_DELAY = 1000000
+ import type {
+   ToastActionElement,
+   ToastProps,
+ } from "@/components/ui/toast"
 
-type ToasterToast = ToastProps & {
-  id: string
-  title?: React.ReactNode
-  description?: React.ReactNode
-  action?: ToastActionElement
-}
+ const TOAST_LIMIT = 1
+ const TOAST_REMOVE_DELAY = 1000000
 
-const actionTypes = {
-  ADD_TOAST: "ADD_TOAST",
-  UPDATE_TOAST: "UPDATE_TOAST",
-  DISMISS_TOAST: "DISMISS_TOAST",
-  REMOVE_TOAST: "REMOVE_TOAST",
-} as const
+ type ToasterToast = ToastProps & {
+   id: string
+   title?: React.ReactNode
+   description?: React.ReactNode
+   action?: ToastActionElement
+ }
 
-let count = 0
+ const actionTypes = {
+   ADD_TOAST: "ADD_TOAST",
+   UPDATE_TOAST: "UPDATE_TOAST",
+   DISMISS_TOAST: "DISMISS_TOAST",
+   REMOVE_TOAST: "REMOVE_TOAST",
+ } as const
 
-function genId() {
-  count = (count + 1) % Number.MAX_SAFE_INTEGER
-  return count.toString()
-}
+ let count = 0
 
-type ActionType = typeof actionTypes
+ function genId() {
+   count = (count + 1) % Number.MAX_SAFE_INTEGER
+   return count.toString()
+ }
 
-type Action =
-  | {
-      type: ActionType["ADD_TOAST"]
-      toast: ToasterToast
-    }
-  | {
-      type: ActionType["UPDATE_TOAST"]
-      toast: Partial<ToasterToast>
-    }
-  | {
-      type: ActionType["DISMISS_TOAST"]
-      toastId?: ToasterToast["id"]
-    }
-  | {
-      type: ActionType["REMOVE_TOAST"]
-      toastId?: ToasterToast["id"]
-    }
+ type ActionType = typeof actionTypes
 
-interface State {
-  toasts: ToasterToast[]
-}
+ type Action =
+   | {
+       type: ActionType["ADD_TOAST"]
+       toast: ToasterToast
+     }
+   | {
+       type: ActionType["UPDATE_TOAST"]
+       toast: Partial<ToasterToast>
+     }
+   | {
+       type: ActionType["DISMISS_TOAST"]
+       toastId?: ToasterToast["id"]
+     }
+   | {
+       type: ActionType["REMOVE_TOAST"]
+       toastId?: ToasterToast["id"]
+     }
 
-const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
+ interface State {
+   toasts: ToasterToast[]
+ }
 
-const addToRemoveQueue = (toastId: string) => {
-  if (toastTimeouts.has(toastId)) {
-    return
-  }
+ const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
 
-  const timeout = setTimeout(() => {
-    toastTimeouts.delete(toastId)
-    dispatch({
-      type: "REMOVE_TOAST",
-      toastId: toastId,
-    })
-  }, TOAST_REMOVE_DELAY)
+ const addToRemoveQueue = (toastId: string) => {
+   if (toastTimeouts.has(toastId)) {
+     return
+   }
 
-  toastTimeouts.set(toastId, timeout)
-}
+   const timeout = setTimeout(() => {
+     toastTimeouts.delete(toastId)
+     dispatch({
+       type: "REMOVE_TOAST",
+       toastId: toastId,
+     })
+   }, TOAST_REMOVE_DELAY)
 
-export const reducer = (state: State, action: Action): State => {
-  switch (action.type) {
-    case "ADD_TOAST":
-      return {
-        ...state,
-        toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
-      }
+   toastTimeouts.set(toastId, timeout)
+ }
 
-    case "UPDATE_TOAST":
-      return {
-        ...state,
-        toasts: state.toasts.map((t) =>
-          t.id === action.toast.id ? { ...t, ...action.toast } : t
-        ),
-      }
+ export const reducer = (state: State, action: Action): State => {
+   switch (action.type) {
+     case "ADD_TOAST":
+       return {
+         ...state,
+         toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
+       }
 
-    case "DISMISS_TOAST": {
-      const { toastId } = action
+     case "UPDATE_TOAST":
+       return {
+         ...state,
+         toasts: state.toasts.map((t) =>
+           t.id === action.toast.id ? { ...t, ...action.toast } : t
+         ),
+       }
 
-      // ! Side effects ! - This could be extracted into a dismissToast() action,
-      // but I'll keep it here for simplicity
-      if (toastId) {
-        addToRemoveQueue(toastId)
-      } else {
-        state.toasts.forEach((toast) => {
-          addToRemoveQueue(toast.id)
-        })
-      }
+     case "DISMISS_TOAST": {
+       const { toastId } = action
 
-      return {
-        ...state,
-        toasts: state.toasts.map((t) =>
-          t.id === toastId || toastId === undefined
-            ? {
-                ...t,
-                open: false,
-              }
-            : t
-        ),
-      }
-    }
-    case "REMOVE_TOAST":
-      if (action.toastId === undefined) {
-        return {
-          ...state,
-          toasts: [],
-        }
-      }
-      return {
-        ...state,
-        toasts: state.toasts.filter((t) => t.id !== action.toastId),
-      }
-  }
-}
+       // ! Side effects ! - This could be extracted into a dismissToast() action,
+       // but I'll keep it here for simplicity
+       if (toastId) {
+         addToRemoveQueue(toastId)
+       } else {
+         state.toasts.forEach((toast) => {
+           addToRemoveQueue(toast.id)
+         })
+       }
 
-const listeners: Array<(state: State) => void> = []
+       return {
+         ...state,
+         toasts: state.toasts.map((t) =>
+           t.id === toastId || toastId === undefined
+             ? {
+                 ...t,
+                 open: false,
+               }
+             : t
+         ),
+       }
+     }
+     case "REMOVE_TOAST":
+       if (action.toastId === undefined) {
+         return {
+           ...state,
+           toasts: [],
+         }
+       }
+       return {
+         ...state,
+         toasts: state.toasts.filter((t) => t.id !== action.toastId),
+       }
+   }
+ }
 
-let memoryState: State = { toasts: [] }
+ const listeners: Array<(state: State) => void> = []
 
-function dispatch(action: Action) {
-  memoryState = reducer(memoryState, action)
-  listeners.forEach((listener) => {
-    listener(memoryState)
-  })
-}
+ let memoryState: State = { toasts: [] }
 
-type Toast = Omit<ToasterToast, "id">
+ function dispatch(action: Action) {
+   memoryState = reducer(memoryState, action)
+   listeners.forEach((listener) => {
+     listener(memoryState)
+   })
+ }
 
-function toast({ ...props }: Toast) {
-  const id = genId()
+ type Toast = Omit<ToasterToast, "id">
 
-  const update = (props: ToasterToast) =>
-    dispatch({
-      type: "UPDATE_TOAST",
-      toast: { ...props, id },
-    })
-  const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
+ function toast({ ...props }: Toast) {
+   const id = genId()
 
-  dispatch({
-    type: "ADD_TOAST",
-    toast: {
-      ...props,
-      id,
-      open: true,
-      onOpenChange: (open) => {
-        if (!open) dismiss()
-      },
-    },
-  })
+   const update = (props: ToasterToast) =>
+     dispatch({
+       type: "UPDATE_TOAST",
+       toast: { ...props, id },
+     })
+   const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
 
-  return {
-    id: id,
-    dismiss,
-    update,
-  }
-}
+   dispatch({
+     type: "ADD_TOAST",
+     toast: {
+       ...props,
+       id,
+       open: true,
+       onOpenChange: (open) => {
+         if (!open) dismiss()
+       },
+     },
+   })
 
-function useToast() {
-  const [state, setState] = React.useState<State>(memoryState)
+   return {
+     id: id,
+     dismiss,
+     update,
+   }
+ }
 
-  React.useEffect(() => {
-    listeners.push(setState)
-    return () => {
-      const index = listeners.indexOf(setState)
-      if (index > -1) {
-        listeners.splice(index, 1)
-      }
-    }
-  }, [state])
+ function useToast() {
+   const [state, setState] = React.useState<State>(memoryState)
 
-  return {
-    ...state,
-    toast,
-    dismiss: (toastId?: string) => dispatch({ type: "DISMISS_TOAST", toastId }),
-  }
-}
+   React.useEffect(() => {
+     listeners.push(setState)
+     return () => {
+       const index = listeners.indexOf(setState)
+       if (index > -1) {
+         listeners.splice(index, 1)
+       }
+     }
+   }, [state])
 
-export { useToast, toast }
+   return {
+     ...state,
+     toast,
+     dismiss: (toastId?: string) => dispatch({ type: "DISMISS_TOAST", toastId }),
+   }
+ }
+
+ export { useToast, toast }
+
+ 
