@@ -2,79 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: Arial, Helvetica, sans-serif;
-}
-
 @layer base {
   :root {
-    --background: 210 40% 96.1%; /* Slate 100 */
-    --foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --card: 0 0% 100%; /* White */
-    --card-foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --popover: 0 0% 100%; /* White */
-    --popover-foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --primary: 222.2 47.4% 11.2%; /* Slate 900 */
-    --primary-foreground: 210 40% 98%; /* Slate 50 */
-    --secondary: 210 40% 96.1%; /* Slate 100 */
-    --secondary-foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --muted: 210 40% 96.1%; /* Slate 100 */
-    --muted-foreground: 215.4 16.3% 46.9%; /* Slate 500 */
-    --accent: 198.6 88.6% 53.1%; /* Sky 500 */
-    --accent-foreground: 210 40% 98%; /* Slate 50 */
-    --destructive: 0 72.2% 50.6%; /* Red 600 */
-    --destructive-foreground: 210 40% 98%; /* Slate 50 */
-    --border: 214.3 31.8% 91.4%; /* Slate 200 */
-    --input: 214.3 31.8% 91.4%; /* Slate 200 */
-    --ring: 198.6 88.6% 53.1%; /* Sky 500 */
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --background: 224 71.4% 4.1%; /* Dark blue */
+    --foreground: 210 20% 98%; /* Light gray - Used for text on dark background */
+    --card: 224 71.4% 4.1%; /* Dark blue */
+    --card-foreground: 210 20% 98%; /* Light gray */
+    --popover: 224 71.4% 4.1%; /* Dark blue */
+    --popover-foreground: 210 20% 98%; /* Light gray */
+    --primary: 210 20% 98%; /* Light gray - Often used for primary text/elements on dark bg */
+    --primary-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray primary */
+    --secondary: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --secondary-foreground: 210 20% 98%; /* Light gray */
+    --muted: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --muted-foreground: 217.9 10.6% 64.9%; /* Grayer text */
+    --accent: 173 58.3% 53.1%; /* Teal */
+    --accent-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
+    --destructive: 0 62.8% 30.6%; /* Red for destructive actions */
+    --destructive-foreground: 210 20% 98%; /* Light gray */
+    --border: 215 27.9% 16.9%; /* Slightly lighter dark blue for borders */
+    --input: 215 27.9% 16.9%; /* Slightly lighter dark blue for inputs */
+    --ring: 173 58.3% 53.1%; /* Teal for focus rings */
     --radius: 0.5rem;
-    --sidebar-background: 210 40% 96.1%; /* Slate 100 */
-    --sidebar-foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --sidebar-primary: 222.2 47.4% 11.2%; /* Slate 900 */
-    --sidebar-primary-foreground: 210 40% 98%; /* Slate 50 */
-    --sidebar-accent: 198.6 88.6% 53.1%; /* Sky 500 */
-    --sidebar-accent-foreground: 210 40% 98%; /* Slate 50 */
-    --sidebar-border: 214.3 31.8% 91.4%; /* Slate 200 */
-    --sidebar-ring: 198.6 88.6% 53.1%; /* Sky 500 */
-  }
-  .dark {
-    --background: 222.2 84% 4.9%; /* Slate 950 */
-    --foreground: 210 40% 98%; /* Slate 50 */
-    --card: 222.2 84% 4.9%; /* Slate 950 */
-    --card-foreground: 210 40% 98%; /* Slate 50 */
-    --popover: 222.2 84% 4.9%; /* Slate 950 */
-    --popover-foreground: 210 40% 98%; /* Slate 50 */
-    --primary: 210 40% 98%; /* Slate 50 */
-    --primary-foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --secondary: 217.2 32.6% 17.5%; /* Slate 800 */
-    --secondary-foreground: 210 40% 98%; /* Slate 50 */
-    --muted: 217.2 32.6% 17.5%; /* Slate 800 */
-    --muted-foreground: 215 20.2% 65.1%; /* Slate 400 */
-    --accent: 198.6 88.6% 53.1%; /* Sky 500 */
-    --accent-foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --destructive: 0 62.8% 30.6%; /* Red 500 */
-    --destructive-foreground: 210 40% 98%; /* Slate 50 */
-    --border: 217.2 32.6% 17.5%; /* Slate 800 */
-    --input: 217.2 32.6% 17.5%; /* Slate 800 */
-    --ring: 198.6 88.6% 53.1%; /* Sky 500 */
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
-    --sidebar-background: 222.2 84% 4.9%; /* Slate 950 */
-    --sidebar-foreground: 210 40% 98%; /* Slate 50 */
-    --sidebar-primary: 198.6 88.6% 53.1%; /* Sky 500 */
-    --sidebar-primary-foreground: 222.2 47.4% 11.2%; /* Slate 900 */
-    --sidebar-accent: 217.2 32.6% 17.5%; /* Slate 800 */
-    --sidebar-accent-foreground: 210 40% 98%; /* Slate 50 */
-    --sidebar-border: 217.2 32.6% 17.5%; /* Slate 800 */
-    --sidebar-ring: 198.6 88.6% 53.1%; /* Sky 500 */
+     --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
+    --sidebar-foreground: 210 20% 98%; /* Light gray */
+    --sidebar-primary: 173 58.3% 53.1%; /* Teal */
+    --sidebar-primary-foreground: 220.9 39.3% 11%; /* Dark text for teal */
+    --sidebar-accent: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --sidebar-accent-foreground: 210 20% 98%; /* Light gray */
+    --sidebar-border: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --sidebar-ring: 173 58.3% 53.1%; /* Teal */
+  }
+
+  .dark {
+     /* Same as light theme for now, assuming a dark-by-default theme */
+    --background: 224 71.4% 4.1%; /* Dark blue */
+    --foreground: 210 20% 98%; /* Light gray - Used for text on dark background */
+    --card: 224 71.4% 4.1%; /* Dark blue */
+    --card-foreground: 210 20% 98%; /* Light gray */
+    --popover: 224 71.4% 4.1%; /* Dark blue */
+    --popover-foreground: 210 20% 98%; /* Light gray */
+    --primary: 210 20% 98%; /* Light gray - Often used for primary text/elements on dark bg */
+    --primary-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray primary */
+    --secondary: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --secondary-foreground: 210 20% 98%; /* Light gray */
+    --muted: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --muted-foreground: 217.9 10.6% 64.9%; /* Grayer text */
+    --accent: 173 58.3% 53.1%; /* Teal */
+    --accent-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
+    --destructive: 0 62.8% 30.6%; /* Red for destructive actions */
+    --destructive-foreground: 210 20% 98%; /* Light gray */
+    --border: 215 27.9% 16.9%; /* Slightly lighter dark blue for borders */
+    --input: 215 27.9% 16.9%; /* Slightly lighter dark blue for inputs */
+    --ring: 173 58.3% 53.1%; /* Teal for focus rings */
+    --chart-1: 220 70% 50%;
+    --chart-2: 160 60% 45%;
+    --chart-3: 30 80% 55%;
+    --chart-4: 280 65% 60%;
+    --chart-5: 340 75% 55%;
+     --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
+    --sidebar-foreground: 210 20% 98%; /* Light gray */
+    --sidebar-primary: 173 58.3% 53.1%; /* Teal */
+    --sidebar-primary-foreground: 220.9 39.3% 11%; /* Dark text for teal */
+    --sidebar-accent: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --sidebar-accent-foreground: 210 20% 98%; /* Light gray */
+    --sidebar-border: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --sidebar-ring: 173 58.3% 53.1%; /* Teal */
   }
 }
 
@@ -84,5 +82,23 @@ body {
   }
   body {
     @apply bg-background text-foreground;
+    /* Apply Geist fonts if used via layout.tsx */
+    /* font-family: var(--font-geist-sans); */
+    font-feature-settings: "rlig" 1, "calt" 1; /* Optional: Improve ligature and contextual alternates */
   }
 }
+
+/* Add subtle animation for loading states */
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+    
