@@ -7,12 +7,12 @@ import { saveAs } from 'file-saver';
 import { websiteBlueprintGeneration, type WebsiteBlueprintGenerationOutput } from '@/ai/flows/website-blueprint-generation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { Input } from '@/components/ui/input'; // Input might not be used, but kept for potential future use
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { FileText, Folder, Download, Loader2, Eye } from 'lucide-react'; // Added Eye icon
+import { FileText, Folder, Download, Loader2, Eye, ExternalLink } from 'lucide-react'; // Added ExternalLink icon
 import { useToast } from '@/hooks/use-toast';
 
 export default function Home() {
@@ -65,11 +65,10 @@ export default function Home() {
       const pathParts = fileName.split('/');
       let currentFolder = zip;
       for (let i = 0; i < pathParts.length - 1; i++) {
-        // Check if folder exists before creating
-        if (!currentFolder.folder(pathParts[i])) {
-            currentFolder = currentFolder.folder(pathParts[i])!;
-        } else {
-             currentFolder = currentFolder.folder(pathParts[i])!;
+        // Use existing folder or create new one
+        const folder = currentFolder.folder(pathParts[i]);
+        if (folder) {
+            currentFolder = folder;
         }
       }
       currentFolder.file(pathParts[pathParts.length - 1], code || ''); // Ensure code is not undefined
@@ -90,6 +89,41 @@ export default function Home() {
         });
     });
   };
+
+  const handleOpenPreviewInNewTab = () => {
+    if (!blueprint?.previewHtml) {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: "No preview available to open.",
+      });
+      return;
+    }
+    try {
+      // Use a data URI to open the HTML content in a new tab
+      const previewWindow = window.open();
+      if (previewWindow) {
+        previewWindow.document.open();
+        previewWindow.document.write(blueprint.previewHtml);
+        previewWindow.document.close();
+      } else {
+          toast({
+            variant: "destructive",
+            title: "Error",
+            description: "Could not open new tab. Please check your browser's pop-up settings.",
+          });
+      }
+
+    } catch (error) {
+       console.error('Error opening preview in new tab:', error);
+        toast({
+          variant: "destructive",
+          title: "Error",
+          description: "Failed to open preview in a new tab.",
+        });
+    }
+  };
+
 
   // Helper function to render the blueprint structure recursively
   const renderBlueprintStructure = (structure: string): React.ReactNode => {
@@ -198,8 +232,21 @@ export default function Home() {
 
                 {blueprint.previewHtml && (
                  <AccordionItem value="preview">
-                    <AccordionTrigger className="text-lg font-medium text-primary hover:no-underline">
-                       <Eye className="mr-2 h-5 w-5 text-primary" /> Live Preview
+                    <AccordionTrigger className="text-lg font-medium text-primary hover:no-underline justify-start gap-2">
+                       <Eye className="h-5 w-5 text-primary flex-shrink-0" /> Live Preview
+                       <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={(e) => {
+                            e.stopPropagation(); // Prevent accordion from toggling
+                            handleOpenPreviewInNewTab();
+                          }}
+                          disabled={!blueprint?.previewHtml || isLoading}
+                          className="ml-auto h-6 w-6 text-primary hover:bg-primary/10"
+                          aria-label="Open preview in new tab"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                        </Button>
                     </AccordionTrigger>
                     <AccordionContent className="pl-0">
                        <div className="mt-2 border rounded-md overflow-hidden aspect-video bg-white">
