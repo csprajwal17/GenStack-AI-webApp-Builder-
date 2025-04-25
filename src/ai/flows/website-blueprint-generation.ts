@@ -9,6 +9,7 @@
 
 import {ai} from '@/ai/ai-instance';
 import {z} from 'genkit';
+import { gemini15Flash } from '@genkit-ai/googleai'; // Import the specific model
 
 const WebsiteBlueprintGenerationInputSchema = z.object({
   prompt: z.string().describe('A prompt describing the website to create.'),
@@ -29,6 +30,7 @@ export async function websiteBlueprintGeneration(
 
 const prompt = ai.definePrompt({
   name: 'websiteBlueprintGenerationPrompt',
+  model: gemini15Flash, // Explicitly specify the model
   input: {
     schema: z.object({
       prompt: z.string().describe('A prompt describing the website to create.'),
@@ -46,11 +48,12 @@ You will generate a website blueprint and code snippets based on the user's prom
 
 Instructions:
 1.  Analyze the prompt to understand the website's purpose and features.
-2.  Design a basic website structure, including pages and components, represented as a hierarchical structure.
+2.  Design a basic website structure, including pages and components, represented as a hierarchical structure (e.g., using markdown lists or similar). Ensure paths are clear (e.g., src/app/page.tsx, src/components/ui/Button.tsx).
 3.  Generate code snippets for each component, including:
-    *   Page layouts
-    *   Component implementations (React components, etc.)
-    *   Basic styling (CSS)
+    *   Next.js App Router page layouts (e.g., src/app/page.tsx, src/app/about/page.tsx)
+    *   React components (e.g., src/components/Header.tsx) using functional components and hooks. Prefer ShadCN UI components where appropriate.
+    *   Basic Tailwind CSS styling using utility classes within the components. Use theme colors (primary, secondary, accent) where applicable.
+    *   Ensure generated code follows modern React/Next.js best practices.
 4.  Return the website structure and code snippets in the specified output schema.
 
 Prompt: {{{prompt}}}
@@ -67,5 +70,9 @@ const websiteBlueprintGenerationFlow = ai.defineFlow<
 },
 async input => {
   const {output} = await prompt(input);
-  return output!;
+  if (!output) {
+    throw new Error("Failed to generate website blueprint: No output from AI model.");
+  }
+  return output;
 });
+
