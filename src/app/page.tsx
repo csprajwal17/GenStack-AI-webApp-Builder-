@@ -367,22 +367,22 @@ export default function Home() {
 
                 {blueprint.previewHtml && (
                  <AccordionItem value="preview">
-                    <AccordionTrigger className="text-lg font-medium text-primary hover:no-underline justify-start gap-2">
-                       <Eye className="h-5 w-5 text-primary flex-shrink-0" /> Live Preview
+                    {/* Separate Trigger and Button */}
+                    <div className="flex items-center justify-between py-4">
+                        <AccordionTrigger className="flex-1 text-lg font-medium text-primary hover:no-underline p-0">
+                           <Eye className="mr-2 h-5 w-5 text-primary flex-shrink-0" /> Live Preview
+                        </AccordionTrigger>
                        <Button
                           variant="ghost"
                           size="icon"
-                          onClick={(e) => {
-                            e.stopPropagation(); // Prevent accordion from toggling
-                            handleOpenPreviewInNewTab();
-                          }}
+                          onClick={handleOpenPreviewInNewTab}
                           disabled={!blueprint?.previewHtml || isLoading || isModifying}
-                          className="ml-auto h-6 w-6 text-primary hover:bg-primary/10"
+                          className="h-6 w-6 text-primary hover:bg-primary/10 ml-2 flex-shrink-0"
                           aria-label="Open preview in new tab"
                         >
                           <ExternalLink className="h-4 w-4" />
                         </Button>
-                    </AccordionTrigger>
+                    </div>
                     <AccordionContent className="pl-0">
                        <div className="mt-2 border rounded-md overflow-hidden aspect-video bg-white">
                           <iframe
@@ -426,4 +426,3 @@ export default function Home() {
     </div>
   );
 }
-
