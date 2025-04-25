@@ -18,15 +18,6 @@ const WebsiteBlueprintGenerationInputSchema = z.object({
 export type WebsiteBlueprintGenerationInput = z.infer<typeof WebsiteBlueprintGenerationInputSchema>;
 
 
-// Define the final output structure expected by the application for code snippets (remains a record)
-const FinalOutputCodeSnippetsSchema = z.record(
-    z.string().min(1).describe("File path (e.g., 'src/app/page.tsx')"), // Key: file path (ensure non-empty)
-    z.string().describe("Code content for the file")  // Value: code content
-).describe('A map of file names (keys) to code snippets (values) for the website.');
-// Export the inferred type for code snippets
-export type FinalOutputCodeSnippets = z.infer<typeof FinalOutputCodeSnippetsSchema>;
-
-
 // Define the schema the AI *actually* outputs - Use an array for code snippets
 const AICodeSnippetSchema = z.object({
     filePath: z.string().min(1).describe("Full file path (e.g., 'src/app/page.tsx')"),
@@ -37,7 +28,16 @@ const AIOutputSchema = z.object({
   websiteStructure: z.string().describe('A hierarchical structure of the website, including pages and components, using markdown lists.'),
   codeSnippets: z.array(AICodeSnippetSchema).describe('An array of objects, each containing a filePath and its corresponding codeContent.'),
   previewHtml: z.string().optional().describe('A self-contained HTML string representing a preview of the main page (src/app/page.tsx), including basic inline styles derived from the component structure and Tailwind classes. Should not include external scripts or complex JS beyond basic HTML structure.')
-});
+}).describe('The structured output expected from the AI model.');
+
+
+// Define the final output structure expected by the application for code snippets
+const FinalOutputCodeSnippetsSchema = z.record(
+    z.string().min(1).describe("File path (e.g., 'src/app/page.tsx')"), // Key: file path (ensure non-empty)
+    z.string().describe("Code content for the file")  // Value: code content
+).describe('A map of file names (keys) to code snippets (values) for the website.');
+// Export the inferred type for code snippets
+export type FinalOutputCodeSnippets = z.infer<typeof FinalOutputCodeSnippetsSchema>;
 
 
 // Define the final output type combining the structure, code snippets (as a record), and preview HTML
@@ -67,25 +67,43 @@ const prompt = ai.definePrompt({
     schema: AIOutputSchema, // Use the AI-specific output schema here (with array for snippets)
     format: 'json', // Ensure the output format is JSON
   },
-  prompt: `You are an expert full-stack web developer specializing in Next.js and Tailwind CSS.
+  prompt: `You are an expert full-stack web developer specializing in Next.js (App Router) and Tailwind CSS.
 
-You will generate a website blueprint, code snippets, and a basic HTML preview based on the user's prompt.
+You will generate a website blueprint, **runnable** code snippets, and a basic HTML preview based on the user's prompt. The generated code must be functional within a standard Next.js project using the App Router and ShadCN UI components.
 
 Instructions:
-1.  Analyze the prompt to understand the website's purpose and features.
-2.  Design a basic website structure for a Next.js App Router application, including pages (under src/app/) and components (under src/components/). Represent this structure as a hierarchical markdown list (e.g., '- src/\n  - app/\n    - page.tsx\n  - components/\n    - Header.tsx'). Ensure paths are clear and follow Next.js App Router conventions.
-3.  Generate code snippets for each file identified in the structure, including:
-    *   Next.js App Router page layouts (e.g., 'src/app/page.tsx', 'src/app/about/page.tsx'). Default to React Server Components ('use server'; is not needed unless mutations/actions are involved, which is unlikely for basic structure). Import React where needed.
-    *   React components (e.g., 'src/components/Header.tsx') using functional components. Prefer ShadCN UI components where appropriate (import from '@/components/ui/...'). Ensure components are self-contained or properly import other generated components.
-    *   Basic Tailwind CSS styling using utility classes within the components. Use theme colors (e.g., bg-primary, text-accent-foreground) relying on the theme defined in 'src/app/globals.css'. Do **not** use arbitrary color classes like 'text-red-500' or hex codes.
-    *   Ensure generated code follows modern React/Next.js best practices (TypeScript, functional components).
-    *   Use lucide-react for icons (e.g., import { Home } from 'lucide-react';). Double-check icon existence.
-4.  Generate a **self-contained HTML preview** ('previewHtml') based **only** on the content and structure of the main page component ('src/app/page.tsx').
-    *   This HTML should be a single string containing basic HTML tags (<div>, <p>, <h1>, <img>, etc.).
-    *   Translate the React component structure and Tailwind classes from 'src/app/page.tsx' into corresponding HTML and **inline CSS styles**. For example, a React component <div className="bg-primary text-primary-foreground p-4"> might translate to <div style="background-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); padding: 1rem;">...</div>. Use HSL values from the theme where possible for colors.
-    *   Keep the HTML simple. **Do not** include <script> tags, external stylesheets, or complex JavaScript. Focus on representing the basic visual layout and text content. If images are used in the component, use placeholder URLs like https://picsum.photos/width/height.
-    *   This preview is meant to be rendered directly in an iframe using srcdoc.
-5.  Return the website structure (as a markdown string in 'websiteStructure'), the code snippets (as a **valid JSON array** in 'codeSnippets', where each object in the array has a 'filePath' string and a 'codeContent' string), and the HTML preview string (in 'previewHtml'). Ensure the 'filePath' values in the 'codeSnippets' array exactly match the file paths mentioned in the 'websiteStructure'.
+1.  **Analyze Prompt:** Understand the core requirements for the website.
+2.  **Design Structure:**
+    *   Create a logical file structure for a Next.js App Router application.
+    *   Include necessary page files (e.g., 'src/app/page.tsx', 'src/app/about/page.tsx').
+    *   **Crucially, include a 'src/app/layout.tsx' file.** If the structure involves subdirectories within 'src/app/' (e.g., 'src/app/dashboard/'), **also generate a 'layout.tsx' for each subdirectory** to ensure proper routing and structure.
+    *   Include component files under 'src/components/' (e.g., 'src/components/Header.tsx').
+    *   Represent the structure as a hierarchical markdown list. Ensure paths are accurate.
+3.  **Generate Code Snippets:** Create code for *each* file in the structure.
+    *   **Core Files:**
+        *   'src/app/layout.tsx': Generate a basic root layout, importing 'globals.css' and setting up HTML/body tags.
+        *   'src/app/page.tsx': Generate the main page component.
+        *   Subdirectory 'layout.tsx' files: Generate layouts specific to their routes if needed.
+    *   **Component Logic:**
+        *   Use TypeScript and functional components.
+        *   **Import React:** Always include 'import React from "react";' where JSX is used.
+        *   **Client Components:** Add 'use client'; at the top of any component that uses React Hooks (useState, useEffect, etc.) or event handlers (onClick, onChange, etc.). Pages often need this if they are interactive. Server Components are the default otherwise.
+        *   **Props:** Define props using TypeScript interfaces or types.
+        *   **Default Exports:** Pages ('page.tsx') and Layouts ('layout.tsx') MUST have default exports.
+    *   **Styling & UI:**
+        *   Use Tailwind CSS utility classes for styling.
+        *   **Use Theme Colors:** Rely *only* on theme variables defined in 'src/app/globals.css' (e.g., 'bg-primary', 'text-accent-foreground'). **Do not** use arbitrary classes like 'text-red-500' or hex codes.
+        *   **ShadCN UI:** Prefer ShadCN UI components (imported from '@/components/ui/...'). Ensure correct usage and props.
+        *   **Icons:** Use 'lucide-react' for icons (e.g., 'import { Home } from "lucide-react";'). Double-check icon names exist in the library.
+    *   **Imports:** Ensure all necessary components, hooks, and utilities are imported correctly using relative paths (e.g., '@/components/ui/button', '@/components/Header').
+    *   **Dependencies:** Use ONLY dependencies already available in a standard Next.js project with ShadCN setup (React, Next, Tailwind, clsx, tailwind-merge, lucide-react, ShadCN UI components, zod, genkit). Do **not** invent or assume other libraries.
+    *   **Runnable Code:** Prioritize generating code that is syntactically correct and runnable. Avoid overly complex logic initially.
+4.  **Generate HTML Preview:** Create a **self-contained HTML preview** ('previewHtml') based **only** on the structure and styles of the main page ('src/app/page.tsx').
+    *   Translate React/JSX and Tailwind classes into basic HTML and **inline CSS styles**. Use HSL theme variables (e.g., 'style="background-color: hsl(var(--primary));"').
+    *   Keep it simple: basic tags (div, p, h1, etc.). Use placeholder images ('https://picsum.photos/width/height').
+    *   **Strictly No Scripts/External CSS:** Do not include <script> tags or <link> tags for external stylesheets.
+    *   This preview is for direct rendering in an iframe 'srcdoc'.
+5.  **Output Format:** Return the website structure (markdown string in 'websiteStructure'), code snippets (**valid JSON array** in 'codeSnippets' with 'filePath' and 'codeContent'), and HTML preview ('previewHtml'). 'filePath' values must match the structure.
 
 Prompt: {{{prompt}}}
 `,
@@ -101,7 +119,7 @@ const websiteBlueprintGenerationFlow = ai.defineFlow<
   outputSchema: WebsiteBlueprintGenerationOutputSchema, // Final output schema
 },
 async input => {
-  // Call the prompt which uses AIOutputSchema (with array for snippets)
+  // Call the prompt which uses AIOutputSchema
   const {output} = await prompt(input);
 
   if (!output) {
@@ -118,7 +136,18 @@ async input => {
     convertedCodeSnippets = parsedSnippets.reduce((acc, snippet) => {
         // Basic validation for filePath just in case
         if (snippet.filePath && typeof snippet.filePath === 'string' && snippet.filePath.trim() !== '') {
-            acc[snippet.filePath.trim()] = snippet.codeContent ?? ''; // Use empty string if content is missing
+            // Ensure generated layout/page files include basic React import if missing
+            const isPageOrLayout = snippet.filePath.endsWith('page.tsx') || snippet.filePath.endsWith('layout.tsx');
+            let code = snippet.codeContent ?? '';
+            if (isPageOrLayout && !code.includes("import React from 'react'")) {
+               code = `import React from 'react';\n${code}`;
+            }
+             // Ensure component files include React import if they use JSX
+            if (snippet.filePath.endsWith('.tsx') && !isPageOrLayout && code.includes('<') && !code.includes("import React from 'react'")) {
+               code = `import React from 'react';\n${code}`;
+            }
+
+            acc[snippet.filePath.trim()] = code;
         } else {
              console.warn(`Skipping snippet due to invalid or missing filePath: ${JSON.stringify(snippet)}`);
         }
@@ -142,10 +171,22 @@ async input => {
     previewHtml: output.previewHtml, // Include the preview HTML
   };
 
+  // Basic validation: Check if essential files are present
+  if (!finalOutput.codeSnippets['src/app/layout.tsx']) {
+     console.warn("Essential file 'src/app/layout.tsx' is missing in the generated blueprint.");
+     // Optionally, throw an error or try to add a default one
+     // throw new Error("Generation failed: Essential 'src/app/layout.tsx' is missing.");
+  }
+   if (!finalOutput.codeSnippets['src/app/page.tsx']) {
+     console.warn("Essential file 'src/app/page.tsx' is missing in the generated blueprint.");
+     // Optionally, throw an error
+     // throw new Error("Generation failed: Essential 'src/app/page.tsx' is missing.");
+  }
+
+
   return finalOutput;
 });
 
-// Ensure only the allowed exports exist
 // Exporting types is allowed and necessary
 export type { WebsiteBlueprintGenerationOutput, WebsiteBlueprintGenerationInput, FinalOutputCodeSnippets };
 // Exporting the main async function wrapper is allowed
