@@ -19,8 +19,8 @@ export type WebsiteBlueprintGenerationInput = z.infer<typeof WebsiteBlueprintGen
 const WebsiteBlueprintGenerationOutputSchema = z.object({
   websiteStructure: z.string().describe('A hierarchical structure of the website, including pages and components, using markdown lists.'),
   codeSnippets: z.record(
-      z.string().describe('The full file path (e.g., src/app/page.tsx)'), // Key description
-      z.string().describe('The code content for the file.') // Value description
+      z.string(), // Key type (file path) - removed description
+      z.string()  // Value type (code content) - removed description
     )
     .describe('A map of file names (keys) to code snippets (values) for the website. Each key is a file path and each value is the corresponding code content.'),
 });
@@ -69,7 +69,7 @@ const websiteBlueprintGenerationFlow = ai.defineFlow<
   name: 'websiteBlueprintGenerationFlow',
   inputSchema: WebsiteBlueprintGenerationInputSchema,
   outputSchema: WebsiteBlueprintGenerationOutputSchema,
-  model: gemini15Flash, // Ensure the model is specified at the flow level as well if the prompt doesn't inherit it
+  model: gemini15Flash, // Ensure the model is specified at the flow level as well
 },
 async input => {
   const {output} = await prompt(input);
