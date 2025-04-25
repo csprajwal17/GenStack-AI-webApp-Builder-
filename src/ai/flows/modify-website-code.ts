@@ -65,6 +65,11 @@ export async function modifyWebsiteCode(
   return modifyWebsiteCodeFlow(input);
 }
 
+// Define the input schema specifically for the prompt, including the stringified code
+const ModifyCodePromptInputSchema = ModifyWebsiteCodeInputSchema.extend({
+    stringifiedCodeSnippets: z.string().describe('The current code snippets as a JSON string.')
+});
+
 
 // --- Genkit Prompt Definition ---
 // Define the prompt for modifying code
@@ -72,7 +77,7 @@ const modifyCodePrompt = ai.definePrompt({
   name: 'modifyWebsiteCodePrompt',
   model: gemini15Flash,
   input: {
-    schema: ModifyWebsiteCodeInputSchema, // Uses the modification input schema
+    schema: ModifyCodePromptInputSchema, // Use the extended schema for prompt input
   },
   output: {
     schema: AIOutputSchema, // Expects the raw array output format from AI
@@ -84,9 +89,9 @@ You previously generated a website blueprint based on an original prompt. The us
 Original Prompt:
 {{{originalPrompt}}}
 
-Current Code Snippets:
+Current Code Snippets (as JSON string):
 \`\`\`json
-{{{JSONstringify currentCodeSnippets}}}
+{{{stringifiedCodeSnippets}}}
 \`\`\`
 {{#if currentWebsiteStructure}}
 Current Website Structure:
@@ -97,8 +102,8 @@ User Feedback/Modification Request:
 {{{userFeedback}}}
 
 Instructions:
-1.  **Analyze Feedback:** Carefully understand the user's request and how it applies to the existing code and structure.
-2.  **Apply Changes:** Modify the provided 'currentCodeSnippets' according to the feedback. This might involve:
+1.  **Analyze Feedback:** Carefully understand the user's request and how it applies to the existing code and structure provided in 'stringifiedCodeSnippets'.
+2.  **Apply Changes:** Modify the provided code snippets according to the feedback. This might involve:
     *   Changing component logic or styling.
     *   Adding, removing, or renaming files/components (update 'filePath' and 'codeContent'). Remember to update imports in other files if a file is renamed or moved.
     *   Correcting errors mentioned by the user.
@@ -112,20 +117,14 @@ Instructions:
 
 Ensure the output is a valid JSON object matching the specified output schema.
 `,
-  // Define Handlebars helpers directly in the registry
-  registry: {
-    // Helper to stringify a JSON object within the prompt template
-    JSONstringify: (json: unknown) => {
-      return JSON.stringify(json, null, 2);
-    },
-  },
+  // Removed Handlebars registry as JSON stringification is now done in the flow
 });
 
 
 // --- Genkit Flow Definition ---
 // Define the flow for modifying code
 const modifyWebsiteCodeFlow = ai.defineFlow<
-  typeof ModifyWebsiteCodeInputSchema,
+  typeof ModifyWebsiteCodeInputSchema, // Flow takes the original input schema
   typeof ModifyWebsiteCodeOutputSchema // Flow returns the final structure
 >(
   {
@@ -134,8 +133,17 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
     outputSchema: ModifyWebsiteCodeOutputSchema, // Final output schema
   },
   async (input) => {
-    // Call the modification prompt
-    const { output } = await modifyCodePrompt(input);
+    // Stringify the code snippets before passing to the prompt
+    const stringifiedCodeSnippets = JSON.stringify(input.currentCodeSnippets, null, 2);
+
+    // Prepare the input for the prompt, including the stringified code
+    const promptInput: z.infer<typeof ModifyCodePromptInputSchema> = {
+        ...input,
+        stringifiedCodeSnippets,
+    };
+
+    // Call the modification prompt with the prepared input
+    const { output } = await modifyCodePrompt(promptInput);
 
     if (!output) {
       throw new Error('Failed to modify website code: No output from AI model.');
@@ -209,7 +217,7 @@ export const metadata = { title: 'Modified Site', description: 'Website modified
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className={\`\${geistSans.variable} \${geistMono.variable} antialiased\`}>
         {children}
         <Toaster />
