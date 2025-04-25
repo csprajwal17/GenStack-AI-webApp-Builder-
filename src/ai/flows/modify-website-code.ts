@@ -40,6 +40,7 @@ const AICodeSnippetSchema = z.object({
     codeContent: z.string().describe("Code content for the file")
 }).describe("Represents a single file with its path and code content.");
 
+
 // Define the raw output schema expected from the AI (uses array for snippets)
 // Do NOT export schema objects from 'use server' files
 const AIOutputSchema = z.object({
@@ -47,6 +48,7 @@ const AIOutputSchema = z.object({
   codeSnippets: z.array(AICodeSnippetSchema).describe('**Complete and updated** JSON array of *all* website files, including unchanged ones, reflecting the modifications.'),
   previewHtml: z.string().optional().describe('Updated self-contained HTML preview string for src/app/page.tsx if its content or structure changed significantly.'),
 }).describe('The raw structured output expected from the AI model after modification.');
+
 
 // Define the final output schema for the flow (uses record for snippets)
 // Do NOT export schema objects from 'use server' files
@@ -103,6 +105,12 @@ Current Code Snippets (Stringified JSON map: filePath -> codeContent):
 Current Website Structure (Markdown):
 {{{currentWebsiteStructure}}}
 {{/if}}
+{{#if currentPreviewHtml}}
+Current Preview HTML (Optional, for reference):
+\`\`\`html
+{{{currentPreviewHtml}}}
+\`\`\`
+{{/if}}
 
 User Feedback/Modification Request:
 {{{userFeedback}}}
@@ -112,7 +120,7 @@ User Feedback/Modification Request:
 1.  **Analyze Feedback:** Carefully understand the user's request and how it applies to the existing code provided in 'stringifiedCodeSnippets'. Identify the specific files and code sections that need modification.
 2.  **Apply Changes:** Modify the provided code snippets according to the feedback. This might involve:
     *   Changing component logic, props, or state management.
-    *   Updating styling using Tailwind CSS **theme variables** (e.g., 'bg-primary', not 'bg-blue-500').
+    *   Updating styling using Tailwind CSS **theme variables** (e.g., \`bg-primary\`, not \`bg-blue-500\`). Use the \`cn\` utility for conditional classes.
     *   Adding, removing, or renaming files/components. **CRITICAL:** If a file path changes (add/remove/rename), update the 'filePath' and ensure **all import statements** referencing that file in *other* files are updated accordingly.
     *   Correcting errors mentioned by the user or identified during analysis.
     *   Adding new features or components as requested.
@@ -122,22 +130,30 @@ User Feedback/Modification Request:
     *   **Imports:** Verify all imports (components, hooks, utils, ShadCN UI, lucide-react) use correct alias paths (\`@/...\`) and are necessary. Remove unused imports.
     *   **'use client':** Only add \`'use client';\` where necessary (hooks, event handlers).
     *   **Theme Colors:** Strictly use Tailwind theme variables (e.g., \`text-foreground\`, \`bg-accent\`). Do **NOT** use hardcoded Tailwind class names like \`text-red-500\` or hex codes.
+    *   **Responsiveness:** Ensure changes maintain or improve responsiveness across screen sizes. Use Tailwind's responsive modifiers (e.g., \`md:p-8\`, \`lg:grid-cols-2\`).
+    *   **Accessibility:** Ensure changes maintain or improve accessibility. Use semantic HTML and ARIA attributes where needed.
+    *   **\`cn\` Utility:** Use the \`cn\` utility for conditional class names (\`import { cn } from '@/lib/utils';\`).
     *   **Runnable Code:** The final code for *all* files must be syntactically correct and runnable. Ensure components receive expected props.
-4.  **Update Structure (if needed):** If file paths were added, removed, or renamed, update the hierarchical markdown structure ('websiteStructure') to accurately reflect the *new* complete file structure.
-5.  **Update Preview (if needed):** If the code for 'src/app/page.tsx' was changed in a way that affects its visual output, regenerate the self-contained HTML preview ('previewHtml'). Follow the original preview generation guidelines (inline styles derived from structure/Tailwind, HSL theme variables, placeholders, no scripts/external CSS). If \`page.tsx\` was not significantly changed, you can reuse the \`currentPreviewHtml\` if provided, otherwise omit \`previewHtml\`.
+4.  **Update Structure (if needed):** If file paths were added, removed, or renamed, update the hierarchical markdown structure (\`websiteStructure\`) to accurately reflect the *new* complete file structure.
+5.  **Update Preview (if needed):**
+    *   **Evaluate Change:** Determine if the modifications to \`src/app/page.tsx\` (or components it imports) significantly alter the visual output compared to the \`currentPreviewHtml\` (if provided).
+    *   **Regenerate if Necessary:** If the visual output is expected to change, regenerate the self-contained HTML preview (\`previewHtml\`) following the original preview generation guidelines (inline styles derived from structure/Tailwind, HSL theme variables, placeholders, no scripts/external CSS).
+    *   **Reuse if Unchanged:** If \`src/app/page.tsx\` was not significantly changed visually, **omit** the \`previewHtml\` field in your JSON output. The application logic will reuse the previous preview.
 6.  **Output Format:** Return the **complete, updated** blueprint as a valid JSON object matching the specified output schema:
     *   \`websiteStructure\`: Updated markdown structure.
     *   \`codeSnippets\`: **Updated JSON array** of objects, each containing \`filePath\` and \`codeContent\`. **CRITICAL:** This array must include **ALL** files necessary for the website (both modified and unchanged files), reflecting the complete current state after modifications.
-    *   \`previewHtml\`: Optional updated self-contained HTML preview string.
+    *   \`previewHtml\`: Optional updated self-contained HTML preview string (only include if regenerated).
 
 **Self-Correction Checklist Before Outputting:**
 *   Did I update import paths in other files if a file was renamed/moved?
 *   Does every \`.tsx\` file with JSX have \`import React from 'react';\`?
 *   Does every \`page.tsx\` and \`layout.tsx\` have a default export?
-*   Are all imports using correct alias paths (\`@/components/ui/...\`, \`@/components/...\`)?
+*   Are all imports using correct alias paths (\`@/components/ui/...\`, \`@/components/...\`, \`@/lib/...\`)?
 *   Did I only use Tailwind theme colors (e.g., \`bg-primary\`, \`text-muted-foreground\`)?
+*   Did I use responsive Tailwind classes (e.g., \`md:p-8\`)?
 *   Is the \`codeSnippets\` array complete, containing *all* files (modified and unmodified)?
-*   Is the output valid JSON?
+*   Did I only include \`previewHtml\` if \`src/app/page.tsx\`'s visual output changed significantly?
+*   Is the output valid JSON according to the schema?
 `,
 });
 
@@ -164,7 +180,7 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
         stringifiedCodeSnippets: stringifiedCodeSnippets, // Pass stringified version for the prompt template
         userFeedback: input.userFeedback,
         currentWebsiteStructure: input.currentWebsiteStructure,
-        currentPreviewHtml: input.currentPreviewHtml,
+        currentPreviewHtml: input.currentPreviewHtml, // Pass current preview to AI
     };
 
 
@@ -225,10 +241,11 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
     }
 
     // Construct the final output object
+    // Use the AI-generated preview if available, otherwise fallback to the previous preview
     const finalOutput: ModifyWebsiteCodeOutput = {
       websiteStructure: output.websiteStructure,
       codeSnippets: convertedCodeSnippets, // Use the converted record
-      previewHtml: output.previewHtml,
+      previewHtml: output.previewHtml ?? input.currentPreviewHtml, // Fallback logic
     };
 
      // Basic validation: Check if essential files are present after modification and add fallbacks
@@ -242,24 +259,24 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
 @layer base {
   :root {
     --background: 224 71.4% 4.1%; /* Dark blue */
-    --foreground: 210 20% 98%; /* Light gray */
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
+    --foreground: 210 20% 98%; /* Light gray - Used for text on dark background */
+    --card: 224 71.4% 4.1%; /* Dark blue */
+    --card-foreground: 210 20% 98%; /* Light gray */
+    --popover: 224 71.4% 4.1%; /* Dark blue */
+    --popover-foreground: 210 20% 98%; /* Light gray */
     --primary: 173 58.3% 53.1%; /* Teal */
-    --primary-foreground: 220.9 39.3% 11%; /* Dark text for teal */
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 215 27.9% 16.9%; /* Slightly lighter dark blue */
-    --accent-foreground: 210 20% 98%; /* Light gray */
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 173 58.3% 53.1%; /* Teal */
+    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
+    --secondary: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --secondary-foreground: 210 20% 98%; /* Light gray */
+    --muted: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --muted-foreground: 217.9 10.6% 64.9%; /* Grayer text */
+    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
+    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
+    --destructive: 0 62.8% 30.6%; /* Red for destructive actions */
+    --destructive-foreground: 210 20% 98%; /* Light gray */
+    --border: 215 27.9% 16.9%; /* Slightly lighter dark blue for borders */
+    --input: 215 27.9% 16.9%; /* Slightly lighter dark blue for inputs */
+    --ring: 173 58.3% 53.1%; /* Teal for focus rings */
     --radius: 0.5rem;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
@@ -269,34 +286,34 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
      --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
     --sidebar-foreground: 210 20% 98%; /* Light gray */
     --sidebar-primary: 173 58.3% 53.1%; /* Teal */
-    --sidebar-primary-foreground: 220.9 39.3% 11%;
-    --sidebar-accent: 215 27.9% 16.9%;
-    --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 215 27.9% 16.9%;
+    --sidebar-primary-foreground: 220.9 39.3% 11%; /* Dark text for teal */
+    --sidebar-accent: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --sidebar-accent-foreground: 210 20% 98%; /* Light gray */
+    --sidebar-border: 215 27.9% 16.9%; /* Slightly lighter dark blue */
     --sidebar-ring: 173 58.3% 53.1%; /* Teal */
   }
 
   .dark {
-    /* Same as light theme for now, assuming a dark-by-default theme */
+     /* Same as light theme for now, assuming a dark-by-default theme */
     --background: 224 71.4% 4.1%; /* Dark blue */
-    --foreground: 210 20% 98%; /* Light gray */
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
+    --foreground: 210 20% 98%; /* Light gray - Used for text on dark background */
+    --card: 224 71.4% 4.1%; /* Dark blue */
+    --card-foreground: 210 20% 98%; /* Light gray */
+    --popover: 224 71.4% 4.1%; /* Dark blue */
+    --popover-foreground: 210 20% 98%; /* Light gray */
     --primary: 173 58.3% 53.1%; /* Teal */
-    --primary-foreground: 220.9 39.3% 11%; /* Dark text for teal */
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 215 27.9% 16.9%; /* Slightly lighter dark blue */
-    --accent-foreground: 210 20% 98%; /* Light gray */
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 173 58.3% 53.1%; /* Teal */
+    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
+    --secondary: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --secondary-foreground: 210 20% 98%; /* Light gray */
+    --muted: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --muted-foreground: 217.9 10.6% 64.9%; /* Grayer text */
+    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
+    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
+    --destructive: 0 62.8% 30.6%; /* Red for destructive actions */
+    --destructive-foreground: 210 20% 98%; /* Light gray */
+    --border: 215 27.9% 16.9%; /* Slightly lighter dark blue for borders */
+    --input: 215 27.9% 16.9%; /* Slightly lighter dark blue for inputs */
+    --ring: 173 58.3% 53.1%; /* Teal for focus rings */
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
@@ -305,10 +322,10 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
      --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
     --sidebar-foreground: 210 20% 98%; /* Light gray */
     --sidebar-primary: 173 58.3% 53.1%; /* Teal */
-    --sidebar-primary-foreground: 220.9 39.3% 11%;
-    --sidebar-accent: 215 27.9% 16.9%;
-    --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 215 27.9% 16.9%;
+    --sidebar-primary-foreground: 220.9 39.3% 11%; /* Dark text for teal */
+    --sidebar-accent: 215 27.9% 16.9%; /* Slightly lighter dark blue */
+    --sidebar-accent-foreground: 210 20% 98%; /* Light gray */
+    --sidebar-border: 215 27.9% 16.9%; /* Slightly lighter dark blue */
     --sidebar-ring: 173 58.3% 53.1%; /* Teal */
   }
 }
@@ -319,8 +336,23 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
   }
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    /* Apply Geist fonts if used via layout.tsx */
+    /* font-family: var(--font-geist-sans); */
+    font-feature-settings: "rlig" 1, "calt" 1; /* Optional: Improve ligature and contextual alternates */
   }
+}
+
+/* Add subtle animation for loading states */
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.animate-spin {
+  animation: spin 1s linear infinite;
 }`;
     }
      if (!finalOutput.codeSnippets['tailwind.config.ts']) {
@@ -344,7 +376,7 @@ export default {
       },
     },
     extend: {
-  		colors: {
+      colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -396,34 +428,31 @@ export default {
           ring: 'hsl(var(--sidebar-ring))'
         }
       },
-  		borderRadius: {
-  			lg: 'var(--radius)',
-  			md: 'calc(var(--radius) - 2px)',
-  			sm: 'calc(var(--radius) - 4px)'
-  		},
-  		keyframes: {
-  			'accordion-down': {
-  				from: {
-  					height: '0'
-  				},
-  				to: {
-  					height: 'var(--radix-accordion-content-height)'
-  				}
-  			},
-  			'accordion-up': {
-  				from: {
-  					height: 'var(--radix-accordion-content-height)'
-  				},
-  				to: {
-  					height: '0'
-  				}
-  			}
-  		},
-  		animation: {
-  			'accordion-down': 'accordion-down 0.2s ease-out',
-  			'accordion-up': 'accordion-up 0.2s ease-out'
-  		}
-  	}
+      borderRadius: {
+        lg: "var(--radius)",
+        md: "calc(var(--radius) - 2px)",
+        sm: "calc(var(--radius) - 4px)",
+      },
+      keyframes: {
+        "accordion-down": {
+          from: { height: "0" },
+          to: { height: "var(--radix-accordion-content-height)" },
+        },
+        "accordion-up": {
+          from: { height: "var(--radix-accordion-content-height)" },
+          to: { height: "0" },
+        },
+      },
+      animation: {
+        "accordion-down": "accordion-down 0.2s ease-out",
+        "accordion-up": "accordion-up 0.2s ease-out",
+      },
+      // If using Geist font via layout.tsx, add it here
+      // fontFamily: {
+      //   sans: ["var(--font-geist-sans)"],
+      //   mono: ["var(--font-geist-mono)"],
+      // },
+    },
   },
   plugins: [require("tailwindcss-animate")],
 } satisfies Config;`;
@@ -462,12 +491,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         console.warn("Essential file 'src/app/page.tsx' is missing after modification. Adding fallback.");
          // Add the default page.tsx content (same as in generation fallback)
          finalOutput.codeSnippets['src/app/page.tsx'] = `import React from 'react';
+import { cn } from '@/lib/utils'; // Import cn for potential future use
 
 export default function HomePage() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-24">
-      <h1 className="text-4xl font-bold mb-4 text-primary">Welcome (Modified)</h1>
-      <p className="text-lg text-muted-foreground">Content modified by AI.</p>
+    <main className={cn("flex min-h-screen flex-col items-center justify-center p-8 md:p-24")}>
+      <h1 className="text-3xl md:text-4xl font-bold mb-4 text-primary text-center">Welcome (Modified)</h1>
+      <p className="text-base md:text-lg text-muted-foreground text-center">Content modified by AI.</p>
     </main>
   );
 }`;
@@ -477,3 +507,4 @@ export default function HomePage() {
     return finalOutput;
   }
 );
+
