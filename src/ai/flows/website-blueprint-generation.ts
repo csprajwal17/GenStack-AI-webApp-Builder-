@@ -1,7 +1,7 @@
 
 'use server';
 /**
- * @fileOverview Generates a website blueprint and a preview HTML based on a user prompt.
+ * @fileOverview Generates a website blueprint (HTML, CSS, JS) and a preview HTML based on a user prompt.
  *
  * - websiteBlueprintGeneration - A function that generates a website blueprint and preview.
  * - WebsiteBlueprintGenerationInput - The input type for the websiteBlueprintGeneration function.
@@ -15,24 +15,24 @@ import { gemini15Flash } from '@genkit-ai/googleai'; // Import the specific mode
 // --- Define Schemas Internally (Do Not Export) ---
 
 const WebsiteBlueprintGenerationInputSchema = z.object({
-  prompt: z.string().describe('A detailed prompt describing the website to create, including desired pages, features, and basic styling.'),
+  prompt: z.string().describe('A detailed prompt describing the website to create, including desired pages/sections, features, and basic styling.'),
 });
 
 const AICodeSnippetSchema = z.object({
-    filePath: z.string().min(1).describe("Full file path (e.g., 'src/app/page.tsx')"),
+    filePath: z.string().min(1).describe("File path (e.g., 'index.html', 'style.css', 'script.js')"),
     codeContent: z.string().describe("Complete and runnable code content for the file")
 }).describe("Represents a single file with its path and code content.");
 
 
 const AIOutputSchema = z.object({
-  websiteStructure: z.string().describe('A hierarchical structure of the website, including pages and components, using markdown lists. Must accurately reflect the generated file paths in codeSnippets.'),
-  codeSnippets: z.array(AICodeSnippetSchema).describe('An array of objects, each containing a `filePath` and its corresponding `codeContent`. CRITICAL: Must include **ALL** necessary files for a runnable Next.js app (layout, page, globals.css, tailwind.config.ts, any generated components) based on the user prompt.'),
-  previewHtml: z.string().optional().describe('A self-contained HTML string representing a preview of the main page (`src/app/page.tsx`), including basic inline styles derived from the component structure and Tailwind classes. Should not include external scripts or complex JS.')
+  websiteStructure: z.string().describe('A simple structure of the generated files (e.g., index.html, style.css, script.js) using markdown lists. Must accurately reflect the generated file paths in codeSnippets.'),
+  codeSnippets: z.array(AICodeSnippetSchema).describe('An array of objects, each containing a `filePath` and its corresponding `codeContent`. CRITICAL: Must include **ALL** necessary files for a basic runnable website (index.html, style.css, script.js) based on the user prompt.'),
+  previewHtml: z.string().optional().describe('A self-contained HTML string representing a preview of the main HTML file (`index.html`), including styles applied from `style.css`. Should not include external scripts or complex JS interactions.')
 }).describe('The structured output expected from the AI model.');
 
 
 const FinalOutputCodeSnippetsSchema = z.record(
-    z.string().min(1).describe("File path (e.g., 'src/app/page.tsx')"),
+    z.string().min(1).describe("File path (e.g., 'index.html')"),
     z.string().describe("Code content for the file")
 ).describe('A map of file names (keys) to code snippets (values) for the website.');
 
@@ -60,15 +60,48 @@ export async function websiteBlueprintGeneration(
 // --- Genkit Prompt Definition ---
 const prompt = ai.definePrompt({
   name: 'websiteBlueprintGenerationPrompt',
-  model: gemini15Flash,
+  model: gemini15Flash, // Ensure this model is specified
   input: {
     schema: WebsiteBlueprintGenerationInputSchema,
+    // Added OpenAPI schema definition for better type enforcement by the model
+    // openapi: {
+    //   title: "WebsiteBlueprintGenerationInput",
+    //   description: "Input for generating a simple HTML/CSS/JS website blueprint.",
+    //   type: "object",
+    //   properties: {
+    //     prompt: { type: "string", description: "Detailed prompt for the website." }
+    //   },
+    //   required: ["prompt"]
+    // }
   },
   output: {
     schema: AIOutputSchema,
     format: 'json',
+    // Added OpenAPI schema definition for better output control
+    // openapi: {
+    //   title: "WebsiteBlueprintGenerationOutput",
+    //   description: "The generated website blueprint and preview.",
+    //   type: "object",
+    //   properties: {
+    //     websiteStructure: { type: "string", description: "Markdown structure of generated files." },
+    //     codeSnippets: {
+    //       type: "array",
+    //       description: "Array of code snippets (filePath, codeContent).",
+    //       items: {
+    //         type: "object",
+    //         properties: {
+    //           filePath: { type: "string", description: "e.g., index.html, style.css" },
+    //           codeContent: { type: "string", description: "The code." }
+    //         },
+    //         required: ["filePath", "codeContent"]
+    //       }
+    //     },
+    //     previewHtml: { type: "string", description: "Self-contained HTML preview of index.html.", nullable: true } // Mark as optional/nullable
+    //   },
+    //   required: ["websiteStructure", "codeSnippets"]
+    // }
   },
-  prompt: `You are an expert full-stack web developer specializing in Next.js (App Router), React, TypeScript, and Tailwind CSS. Your task is to generate a **complete and runnable** website blueprint based **strictly** on the user's prompt.
+  prompt: `You are an expert web developer specializing in creating simple, clean websites using **HTML, CSS, and vanilla JavaScript**. Your task is to generate a **complete and runnable** website blueprint based **strictly** on the user's prompt.
 
 **User Prompt:**
 \`\`\`
@@ -77,64 +110,72 @@ const prompt = ai.definePrompt({
 
 **Core Instructions & Requirements:**
 
-1.  **Understand the Prompt:** Analyze the user's request thoroughly. Identify the required pages (e.g., home, about, contact), components (e.g., header, footer, product card), features (e.g., simple form, image gallery), and any mentioned styling preferences. **Generate ONLY what the prompt asks for.** Do not add extra pages or features not explicitly requested.
+1.  **Understand the Prompt:** Analyze the user's request thoroughly. Identify the required content sections, features (e.g., simple form, image display), and any mentioned styling preferences. **Generate ONLY what the prompt asks for.** Do not add extra pages or complex features not explicitly requested. Assume a single-page website unless multiple distinct pages are clearly requested.
 2.  **Design File Structure:**
-    *   Create a logical file structure for a Next.js App Router application within the \`src/\` directory (\`src/app/\`, \`src/components/\`, \`src/lib/\`).
-    *   **Essential Files:** Always include:
-        *   \`src/app/layout.tsx\` (root layout)
-        *   \`src/app/page.tsx\` (home page)
-        *   \`src/app/globals.css\` (Tailwind setup)
-        *   \`tailwind.config.ts\` (Tailwind config)
-        *   \`src/lib/utils.ts\` (for the \`cn\` utility)
-    *   Create page files (\`page.tsx\`) within \`src/app/\` for each requested page (e.g., \`src/app/about/page.tsx\`).
-    *   Create layout files (\`layout.tsx\`) for the root (\`src/app/layout.tsx\`) and for any subdirectories created within \`src/app/\` (e.g., \`src/app/dashboard/layout.tsx\`) if the prompt implies nested layouts or shared elements within a section.
-    *   Place reusable components under \`src/components/\` (e.g., \`src/components/Header.tsx\`).
-    *   Use ShadCN UI components from \`@/components/ui/...\` when appropriate (e.g., Button, Card).
-    *   Represent the *exact* generated structure as a hierarchical markdown list in the \`websiteStructure\` output field. Ensure paths match the \`codeSnippets\` filePaths.
-3.  **Generate Code Snippets:** Create syntactically correct, **runnable**, and high-quality code for **every single file** identified in the structure.
-    *   **Framework:** Use Next.js App Router, React functional components, and TypeScript.
-    *   **React Imports:** **Critically important:** \`import React from 'react';\` MUST be included at the top of any \`.tsx\` file that uses JSX (e.g., contains HTML-like tags like \`<div>\`).
-    *   **Default Exports:** All Page (\`page.tsx\`) and Layout (\`layout.tsx\`) files MUST have a correct default export (e.g., \`export default function MyPage() { ... }\`).
-    *   **'use client':** Add \`'use client';\` ONLY if the component **requires** client-side interactivity (e.g., uses React Hooks like \`useState\`, \`useEffect\`, or event handlers like \`onClick\`). Server Components are the default. Be conservative with client components.
-    *   **Imports:** Ensure all imports (custom components, ShadCN UI, hooks, utils, \`lucide-react\`) use the correct alias paths (\`@/components/...\`, \`@/lib/...\`, etc.) and are necessary. Remove unused imports.
-    *   **Styling:**
-        *   Use **Tailwind CSS utility classes exclusively**.
-        *   **Theme Colors:** Strictly use theme variables from \`globals.css\` (e.g., \`bg-primary\`, \`text-accent-foreground\`, \`border-border\`). **DO NOT** use hardcoded color classes (\`text-red-500\`) or hex codes (\`#FF0000\`).
-        *   **Responsiveness:** Use Tailwind's responsive modifiers (e.g., \`md:p-8\`, \`lg:grid-cols-2\`) to ensure layouts adapt to different screen sizes. Generate responsive code by default.
-        *   **ShadCN UI:** Utilize pre-installed ShadCN UI components correctly, importing them from \`@/components/ui/...\`.
-    *   **Icons:** Use \`lucide-react\` icons. Double-check icon names exist in the library (e.g., \`import { Home } from 'lucide-react';\`).
-    *   **Accessibility (a11y):** Include basic accessibility considerations like ARIA attributes (\`aria-label\`, \`role\`) where appropriate, especially for interactive elements like buttons and inputs. Use semantic HTML tags.
-    *   **\`cn\` Utility:** Use the \`cn\` utility from \`@/lib/utils\` for conditional or combined class names. (\`import { cn } from '@/lib/utils';\`)
-    *   **Runnable Code:** Prioritize generating code that is **immediately runnable** and reflects the user's prompt accurately. Avoid complex logic placeholders; implement requested features simply and correctly. Ensure components receive necessary props.
-4.  **Generate HTML Preview:** Create a **self-contained HTML preview** string (\`previewHtml\`) based **only** on the structure and styles of the main page component (\`src/app/page.tsx\`).
-    *   Translate the React/JSX structure and Tailwind classes into basic HTML tags (\`div\`, \`p\`, \`h1\`, etc.) and **inline CSS styles**.
-    *   Use HSL theme variables for colors (e.g., \`style="background-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); padding: 1rem;"\`).
-    *   Keep it simple: basic layout representation. Use placeholder images (\`https://picsum.photos/width/height\`) if the component uses images.
-    *   **Strictly No Scripts/External CSS:** Do not include \`<script>\` tags or \`<link>\` tags for external resources.
+    *   Create a basic file structure:
+        *   \`index.html\` (The main HTML file)
+        *   \`style.css\` (For all CSS rules)
+        *   \`script.js\` (For any JavaScript logic, keep it minimal unless interactivity is requested)
+    *   Represent the generated structure as a simple markdown list in the \`websiteStructure\` output field (e.g., \`- index.html\n- style.css\n- script.js\`). Ensure paths match the \`codeSnippets\` filePaths.
+3.  **Generate Code Snippets:** Create syntactically correct, **runnable**, and high-quality code for **each file** identified in the structure (\`index.html\`, \`style.css\`, \`script.js\`).
+    *   **HTML (\`index.html\`):**
+        *   Use semantic HTML5 tags (e.g., \`<header>\`, \`<nav>\`, \`<main>\`, \`<section>\`, \`<footer>\`).
+        *   Include a \`<head>\` section with a \`<title>\`, \`<meta charset="UTF-8">\`, \`<meta name="viewport" content="width=device-width, initial-scale=1.0">\`, and a link to the stylesheet: \`<link rel="stylesheet" href="style.css">\`.
+        *   Include a \`<script src="script.js" defer></script>\` tag at the end of the \`<body>\` if JavaScript is generated.
+        *   Structure the content according to the user's prompt. Use appropriate tags for headings, paragraphs, lists, images, etc.
+        *   Use meaningful class names for elements that need styling or JS interaction.
+        *   Include basic accessibility considerations (e.g., \`alt\` attributes for images).
+    *   **CSS (\`style.css\`):**
+        *   Write clean, well-formatted CSS rules.
+        *   Style elements using the class names defined in \`index.html\`.
+        *   Implement basic layout (e.g., using Flexbox or Grid).
+        *   Apply styling based on the prompt (colors, fonts, spacing). Use standard CSS properties.
+        *   Include basic responsive design using media queries (e.g., \`@media (max-width: 768px) { ... }\`) to ensure usability on different screen sizes. Generate responsive styles by default.
+    *   **JavaScript (\`script.js\`):**
+        *   Only generate JavaScript if the prompt explicitly requires interactivity (e.g., form validation, button clicks causing actions, simple animations).
+        *   Keep the JavaScript simple and focused on the requested features.
+        *   Use modern JavaScript (ES6+).
+        *   Add comments to explain the logic if it's not trivial.
+        *   Select DOM elements using methods like \`document.querySelector\` or \`document.getElementById\`.
+        *   Add event listeners appropriately (\`element.addEventListener('click', ...)\`).
+    *   **Runnable Code:** Prioritize generating code that is **immediately runnable** by opening the \`index.html\` file in a browser. Implement requested features simply and correctly.
+4.  **Generate HTML Preview:** Create a **self-contained HTML preview** string (\`previewHtml\`) based **only** on the content of \`index.html\` with the styles from \`style.css\` applied as inline \`<style>\` tags within the preview HTML's \`<head>\`.
+    *   The preview HTML should contain the full content of the generated \`index.html\`.
+    *   Inject the entire content of the generated \`style.css\` file into a \`<style>\` tag within the \`<head>\` of the preview HTML.
+    *   **Strictly No External Files:** Do not include \`<link rel="stylesheet" ...>\` or \`<script src="...">\` tags linking to external files in the *preview* HTML itself. The CSS must be inline within \`<style>\`, and the preview should generally avoid executing complex JS (though simple inline JS might be okay if absolutely necessary for basic layout rendering, but prefer CSS-only solutions).
+    *   If images are used, use placeholder URLs like \`https://picsum.photos/width/height\`.
 5.  **Self-Correction Checklist Before Outputting:**
-    *   Does the generated structure and code **directly address** the user's prompt requirements?
-    *   Are **all necessary files** included in \`codeSnippets\` (layout, page, globals.css, tailwind.config.ts, utils.ts, components)?
-    *   Does every \`.tsx\` file with JSX have \`import React from 'react';\`?
-    *   Do all \`page.tsx\` and \`layout.tsx\` files have a default export?
-    *   Are all import paths correct (using \`@/...\`)?
-    *   Are only theme colors used for styling (e.g., \`bg-primary\`)? No hardcoded colors?
-    *   Is Tailwind's responsive design used (e.g., \`md:text-lg\`)?
-    *   Is the \`cn\` utility imported and used where necessary?
-    *   Is the code syntactically correct and likely runnable?
-    *   Does \`websiteStructure\` accurately reflect the generated \`codeSnippets\` file paths?
+    *   Does the generated code **directly address** the user's prompt requirements?
+    *   Are **all three essential files** (\`index.html\`, \`style.css\`, \`script.js\` - even if empty) included in \`codeSnippets\`?
+    *   Is the HTML valid and semantic? Does it link correctly to \`style.css\` and \`script.js\` (if applicable)?
+    *   Is the CSS clean and does it target the HTML correctly? Does it include basic responsiveness?
+    *   Is the JavaScript functional (if generated) and minimal?
+    *   Is the code likely runnable by opening \`index.html\`?
+    *   Does \`websiteStructure\` accurately list the generated files?
+    *   Is the \`previewHtml\` self-contained, with CSS in an inline \`<style>\` tag and based on \`index.html\`?
     *   Is the output valid JSON according to the schema?
 6.  **Output Format:** Return the results as a valid JSON object matching the specified output schema:
     *   \`websiteStructure\`: Markdown string.
-    *   \`codeSnippets\`: **JSON array** of objects, each with \`filePath\` (string) and \`codeContent\` (string). Must be complete.
-    *   \`previewHtml\`: Optional HTML string.
+    *   \`codeSnippets\`: JSON array of objects (\`filePath\`, \`codeContent\`). Must include \`index.html\`, \`style.css\`, and \`script.js\`.
+    *   \`previewHtml\`: Optional HTML string with inline styles.
 
 **Example Snippet Generation (Illustrative):**
-If prompt asks for a button, generate:
+If prompt asks for a simple page with a heading:
 \`\`\`json
-{
-  "filePath": "src/app/page.tsx",
-  "codeContent": "import React from 'react';\\nimport { Button } from '@/components/ui/button';\\n\\nexport default function HomePage() {\\n  return (\\n    <main className='flex min-h-screen flex-col items-center justify-center p-4'>\\n      <Button>Click Me</Button>\\n    </main>\\n  );\\n}"
-}
+[
+  {
+    "filePath": "index.html",
+    "codeContent": "<!DOCTYPE html>\\n<html lang='en'>\\n<head>\\n  <meta charset='UTF-8'>\\n  <meta name='viewport' content='width=device-width, initial-scale=1.0'>\\n  <title>My Site</title>\\n  <link rel='stylesheet' href='style.css'>\\n</head>\\n<body>\\n  <h1 class='main-heading'>Welcome</h1>\\n  <script src='script.js' defer></script>\\n</body>\\n</html>"
+  },
+  {
+    "filePath": "style.css",
+    "codeContent": ".main-heading {\\n  color: blue;\\n  text-align: center;\\n}"
+  },
+  {
+    "filePath": "script.js",
+    "codeContent": "// No JS needed for this simple example"
+  }
+]
 \`\`\`
 `,
 });
@@ -157,41 +198,26 @@ async input => {
     throw new Error("Failed to generate website blueprint: No output from AI model.");
   }
 
+   // Validate the raw AI output structure before proceeding
+  try {
+    AIOutputSchema.parse(output);
+  } catch (error) {
+    const validationError = error instanceof z.ZodError ? error.errors : error;
+    console.error("Raw AI output failed validation:", validationError, "Raw AI Output:", JSON.stringify(output, null, 2));
+    throw new Error(`AI output structure is invalid. Details: ${JSON.stringify(validationError)}`);
+  }
+
   // Convert the AI's code snippet array output to the record format expected by the application
   let convertedCodeSnippets: FinalOutputCodeSnippets = {};
   try {
     // Validate the array structure first
     const parsedSnippets = z.array(AICodeSnippetSchema).parse(output.codeSnippets);
 
-    // Convert array to record, applying minor corrections
+    // Convert array to record
     convertedCodeSnippets = parsedSnippets.reduce((acc, snippet) => {
         if (snippet.filePath && typeof snippet.filePath === 'string' && snippet.filePath.trim() !== '') {
             const trimmedPath = snippet.filePath.trim();
             let code = snippet.codeContent ?? '';
-
-            // Ensure React import if JSX is present
-            if (trimmedPath.endsWith('.tsx') && code.includes('<') && !code.match(/import\s+React\s*(,\s*{.*})?\s+from\s+['"]react['"]/)) {
-               console.warn(`Attempting to add missing React import to ${trimmedPath}`);
-               code = `import React from 'react';\n${code}`;
-            }
-
-            // Ensure default export for pages and layouts
-            const isPageOrLayout = trimmedPath.endsWith('page.tsx') || trimmedPath.endsWith('layout.tsx');
-            if (isPageOrLayout && !/export\s+default\s+(function|\w+|React\.FC)/.test(code)) {
-                 console.warn(`Attempting to add missing default export to ${trimmedPath}`);
-                 // Basic fallback - might need refinement based on actual component structure
-                 const componentNameMatch = code.match(/(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*[:=]\s*(?:React\.FC|<.*>\s*\(.*\)\s*=>|\(.*\)\s*=>))/);
-                 const resolvedName = componentNameMatch ? (componentNameMatch[1] || componentNameMatch[2]) : null;
-                 if (resolvedName) {
-                      code += `\n\nexport default ${resolvedName};`;
-                      console.log(`Added default export for ${resolvedName} in ${trimmedPath}`);
-                 } else {
-                      const defaultCompName = trimmedPath.includes('layout.tsx') ? 'Layout' : 'Page';
-                       code += `\n\n// Added basic default export by Flow\nexport default function ${defaultCompName}() { return <div>Generated ${defaultCompName}</div>; }`;
-                       console.error(`Could not determine component name for default export in ${trimmedPath}. Added a basic fallback.`);
-                 }
-             }
-
             acc[trimmedPath] = code;
         } else {
              console.warn(`Skipping snippet due to invalid or missing filePath: ${JSON.stringify(snippet)}`);
@@ -216,270 +242,126 @@ async input => {
           convertedCodeSnippets[filePath] = defaultContent;
 
           // Also add to structure if missing there too
-          if (!output.websiteStructure.includes(filePath)) {
+          if (!output.websiteStructure || !output.websiteStructure.includes(filePath)) {
              console.warn(`Adding '${filePath}' to websiteStructure fallback.`);
-             // Very basic addition, might not preserve hierarchy perfectly
-             output.websiteStructure += `\n- ${filePath}`;
+             // Very basic addition
+             output.websiteStructure = (output.websiteStructure || '') + `\n- ${filePath}`;
           }
       }
   };
 
-  // Default globals.css content
-  const defaultGlobalsCss = `@tailwind base;
-@tailwind components;
-@tailwind utilities;
+  // Default index.html content
+  const defaultIndexHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generated Site</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>Welcome</h1>
+    <p>This website was generated based on your prompt.</p>
+    <!-- Add more content here -->
+    <script src="script.js" defer></script>
+</body>
+</html>`;
+  ensureFileExists('index.html', defaultIndexHtml);
 
-@layer base {
-  :root {
-    --background: 224 71.4% 4.1%; /* Dark blue */
-    --foreground: 210 20% 98%; /* Light gray */
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
-    --primary: 173 58.3% 53.1%; /* Teal */
-    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
-    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 173 58.3% 53.1%; /* Teal for focus rings */
-    --radius: 0.5rem;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
-     --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
-    --sidebar-foreground: 210 20% 98%; /* Light gray */
-    --sidebar-primary: 173 58.3% 53.1%; /* Teal */
-    --sidebar-primary-foreground: 220.9 39.3% 11%;
-    --sidebar-accent: 215 27.9% 16.9%;
-    --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 215 27.9% 16.9%;
-    --sidebar-ring: 173 58.3% 53.1%; /* Teal */
-  }
-
-  .dark {
-    --background: 224 71.4% 4.1%; /* Dark blue */
-    --foreground: 210 20% 98%; /* Light gray */
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
-    --primary: 173 58.3% 53.1%; /* Teal */
-    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
-    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 173 58.3% 53.1%; /* Teal */
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
-     --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
-    --sidebar-foreground: 210 20% 98%; /* Light gray */
-    --sidebar-primary: 173 58.3% 53.1%; /* Teal */
-    --sidebar-primary-foreground: 220.9 39.3% 11%;
-    --sidebar-accent: 215 27.9% 16.9%;
-    --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 215 27.9% 16.9%;
-    --sidebar-ring: 173 58.3% 53.1%; /* Teal */
-  }
+  // Default style.css content
+  const defaultStyleCss = `/* Basic Reset */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
 }
 
-@layer base {
-  * {
-    @apply border-border;
-  }
-  body {
-    @apply bg-background text-foreground;
-    font-feature-settings: "rlig" 1, "calt" 1;
-  }
+body {
+    font-family: sans-serif;
+    line-height: 1.6;
+    padding: 20px;
+    background-color: #f4f4f4; /* Light gray background */
+    color: #333; /* Dark gray text */
+}
+
+h1 {
+    color: #0056b3; /* Blue heading */
+    margin-bottom: 15px;
+}
+
+p {
+    margin-bottom: 10px;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    body {
+        padding: 10px;
+    }
+    h1 {
+        font-size: 1.8em;
+    }
 }`;
-  ensureFileExists('src/app/globals.css', defaultGlobalsCss);
+  ensureFileExists('style.css', defaultStyleCss);
 
-  // Default tailwind.config.ts content
-  const defaultTailwindConfig = `import type { Config } from "tailwindcss";
+  // Default script.js content
+  const defaultScriptJs = `// Add any necessary JavaScript logic here.
+console.log("Website script loaded.");
 
-const config = {
-    darkMode: ["class"],
-    content: [
-        './pages/**/*.{ts,tsx}',
-        './components/**/*.{ts,tsx}',
-        './app/**/*.{ts,tsx}',
-        './src/**/*.{ts,tsx}',
-    ],
-    prefix: "",
-    theme: {
-        container: {
-            center: true,
-            padding: "2rem",
-            screens: {
-                "2xl": "1400px",
-            },
-        },
-        extend: {
-            colors: {
-                border: "hsl(var(--border))",
-                input: "hsl(var(--input))",
-                ring: "hsl(var(--ring))",
-                background: "hsl(var(--background))",
-                foreground: "hsl(var(--foreground))",
-                primary: {
-                    DEFAULT: "hsl(var(--primary))",
-                    foreground: "hsl(var(--primary-foreground))",
-                },
-                secondary: {
-                    DEFAULT: "hsl(var(--secondary))",
-                    foreground: "hsl(var(--secondary-foreground))",
-                },
-                destructive: {
-                    DEFAULT: "hsl(var(--destructive))",
-                    foreground: "hsl(var(--destructive-foreground))",
-                },
-                muted: {
-                    DEFAULT: "hsl(var(--muted))",
-                    foreground: "hsl(var(--muted-foreground))",
-                },
-                accent: {
-                    DEFAULT: "hsl(var(--accent))",
-                    foreground: "hsl(var(--accent-foreground))",
-                },
-                popover: {
-                    DEFAULT: "hsl(var(--popover))",
-                    foreground: "hsl(var(--popover-foreground))",
-                },
-                card: {
-                    DEFAULT: "hsl(var(--card))",
-                    foreground: "hsl(var(--card-foreground))",
-                },
-                chart: {
-                  '1': 'hsl(var(--chart-1))',
-                  '2': 'hsl(var(--chart-2))',
-                  '3': 'hsl(var(--chart-3))',
-                  '4': 'hsl(var(--chart-4))',
-                  '5': 'hsl(var(--chart-5))'
-                },
-                sidebar: {
-                  DEFAULT: 'hsl(var(--sidebar-background))',
-                  foreground: 'hsl(var(--sidebar-foreground))',
-                  primary: 'hsl(var(--sidebar-primary))',
-                  'primary-foreground': 'hsl(var(--sidebar-primary-foreground))',
-                  accent: 'hsl(var(--sidebar-accent))',
-                  'accent-foreground': 'hsl(var(--sidebar-accent-foreground))',
-                  border: 'hsl(var(--sidebar-border))',
-                  ring: 'hsl(var(--sidebar-ring))'
-                }
-            },
-            borderRadius: {
-                lg: "var(--radius)",
-                md: "calc(var(--radius) - 2px)",
-                sm: "calc(var(--radius) - 4px)",
-            },
-            keyframes: {
-                "accordion-down": {
-                    from: { height: "0" },
-                    to: { height: "var(--radix-accordion-content-height)" },
-                },
-                "accordion-up": {
-                    from: { height: "var(--radix-accordion-content-height)" },
-                    to: { height: "0" },
-                },
-            },
-            animation: {
-                "accordion-down": "accordion-down 0.2s ease-out",
-                "accordion-up": "accordion-up 0.2s ease-out",
-            },
-            fontFamily: {
-                sans: ["var(--font-geist-sans)"],
-                mono: ["var(--font-geist-mono)"],
-            },
-        },
-    },
-    plugins: [require("tailwindcss-animate")],
-} satisfies Config;
-
-export default config;`;
-  ensureFileExists('tailwind.config.ts', defaultTailwindConfig);
-
-  // Default src/lib/utils.ts
-   const defaultUtilsTs = `import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
-}`;
-  ensureFileExists('src/lib/utils.ts', defaultUtilsTs);
-
-
-  // Default layout.tsx content
-  const defaultLayoutTsx = `import React from 'react';
-import './globals.css';
-import { GeistSans } from 'geist/font/sans';
-import { GeistMono } from 'geist/font/mono';
-import type { Metadata } from 'next';
-import { Toaster } from "@/components/ui/toaster";
-import { cn } from '@/lib/utils';
-
-export const metadata: Metadata = { title: 'Generated Site', description: 'Website generated by AI' };
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en" className={\`dark \${GeistSans.variable} \${GeistMono.variable}\`} suppressHydrationWarning>
-      <body className={cn(
-        "min-h-screen bg-background font-sans antialiased",
-        // These might be redundant if set on html tag, but kept for clarity
-        // GeistSans.variable,
-        // GeistMono.variable
-      )}>
-        {children}
-        <Toaster />
-      </body>
-    </html>
-  );
-}`;
-  ensureFileExists('src/app/layout.tsx', defaultLayoutTsx);
-
-
-  // Default page.tsx content
-  const defaultPageTsx = `import React from 'react';
-import { Button } from '@/components/ui/button'; // Example import
-
-export default function HomePage() {
-  return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-8 md:p-24">
-      <h1 className="text-3xl md:text-4xl font-bold mb-4 text-primary text-center">Welcome</h1>
-      <p className="text-base md:text-lg text-muted-foreground text-center mb-6">
-        This website was generated based on your prompt.
-      </p>
-      <Button>Example Button</Button>
-    </main>
-  );
-}`;
-  ensureFileExists('src/app/page.tsx', defaultPageTsx);
+// Example: Add interactivity if requested in prompt
+// const button = document.querySelector('#myButton');
+// if (button) {
+//     button.addEventListener('click', () => {
+//         alert('Button clicked!');
+//     });
+// }`;
+  ensureFileExists('script.js', defaultScriptJs);
   // --- End Fallback Generation ---
+
+  // --- Generate or Refine Preview HTML ---
+  let finalPreviewHtml = output.previewHtml; // Start with AI's preview if provided
+
+  // If AI didn't provide a preview OR if we want to ensure it's correct based on generated files:
+  if (!finalPreviewHtml && convertedCodeSnippets['index.html']) {
+      console.warn("AI did not provide previewHtml or it was empty. Generating fallback preview.");
+      const htmlContent = convertedCodeSnippets['index.html'];
+      const cssContent = convertedCodeSnippets['style.css'] || ''; // Use empty string if CSS is missing
+
+      // Basic injection of CSS into a style tag within the head of the HTML content
+      // This is a simplified approach; more robust parsing might be needed for complex cases
+      const headEndTag = '</head>';
+      const styleTag = `<style>\n${cssContent}\n</style>`;
+
+      // Find the end of the head tag and insert the style tag before it
+      const headIndex = htmlContent.toLowerCase().indexOf(headEndTag);
+      if (headIndex !== -1) {
+          finalPreviewHtml = htmlContent.slice(0, headIndex) + styleTag + htmlContent.slice(headIndex);
+          // Remove external stylesheet link and script tag from the preview
+          finalPreviewHtml = finalPreviewHtml.replace(/<link\s+rel="stylesheet"[^>]*>/gi, '');
+          finalPreviewHtml = finalPreviewHtml.replace(/<script\s+src="script.js"[^>]*><\/script>/gi, '');
+          console.log("Fallback preview generated successfully.");
+      } else {
+          // Fallback if </head> tag is missing (basic structure)
+          console.error("Could not find </head> tag in generated index.html to inject styles for preview.");
+          finalPreviewHtml = `<html><head><title>Preview</title>${styleTag}</head><body>${htmlContent}</body></html>`; // Basic wrapper
+      }
+  } else if (finalPreviewHtml) {
+      // Optional: Validate or clean up the AI-provided previewHtml if needed
+      console.log("Using previewHtml provided by AI.");
+  } else {
+      console.error("Could not generate preview: index.html content is missing.");
+      finalPreviewHtml = "<p>Error: Preview could not be generated.</p>"; // Error preview
+  }
+  // --- End Preview HTML Generation ---
+
 
   // Construct the final output object conforming to WebsiteBlueprintGenerationOutputSchema
   const finalOutput: WebsiteBlueprintGenerationOutput = {
     websiteStructure: output.websiteStructure,
     codeSnippets: convertedCodeSnippets, // Use the converted record with fallbacks
-    previewHtml: output.previewHtml, // Include the preview HTML
+    previewHtml: finalPreviewHtml, // Use the generated or refined preview HTML
   };
 
   return finalOutput;
 });
+

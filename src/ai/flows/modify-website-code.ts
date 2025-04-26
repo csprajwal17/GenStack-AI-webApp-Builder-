@@ -1,7 +1,7 @@
 
 'use server';
 /**
- * @fileOverview Modifies existing website code based on user feedback.
+ * @fileOverview Modifies existing website code (HTML, CSS, JS) based on user feedback.
  *
  * - modifyWebsiteCode - A function that takes existing code and user feedback to generate modifications.
  * - ModifyWebsiteCodeInput - The input type for the modifyWebsiteCode function.
@@ -19,11 +19,11 @@ import type { FinalOutputCodeSnippets } from './website-blueprint-generation';
 const FinalOutputCodeSnippetsSchema = z.record(
     z.string().min(1).describe("File path"),
     z.string().describe("Code content")
-).describe('A map of file names to code snippets.');
+).describe('A map of file names to code snippets. Should include index.html, style.css, script.js.');
 
 const ModifyWebsiteCodeInputSchema = z.object({
   originalPrompt: z.string().describe('The original prompt used to generate the website.'),
-  currentCodeSnippets: FinalOutputCodeSnippetsSchema.describe('The current set of code snippets as a map/record (file path -> code content). This represents the **entire current state** of the codebase.'),
+  currentCodeSnippets: FinalOutputCodeSnippetsSchema.describe('The current set of code snippets as a map/record (file path -> code content). This represents the **entire current state** of the codebase (index.html, style.css, script.js).'),
   userFeedback: z.string().describe('The user\'s specific feedback or request for changes (e.g., errors to fix, features to add, style changes).'),
   currentWebsiteStructure: z.string().optional().describe('The current website structure markdown (optional, for context).'),
   currentPreviewHtml: z.string().optional().describe('The current HTML preview (optional, for context).'),
@@ -31,15 +31,15 @@ const ModifyWebsiteCodeInputSchema = z.object({
 
 
 const AICodeSnippetSchema = z.object({
-    filePath: z.string().min(1).describe("Full file path (e.g., 'src/app/page.tsx')"),
+    filePath: z.string().min(1).describe("Full file path (e.g., 'index.html', 'style.css', 'script.js')"),
     codeContent: z.string().describe("Complete and runnable code content for the file")
 }).describe("Represents a single file with its path and code content.");
 
 
 const AIOutputSchema = z.object({
-  websiteStructure: z.string().describe('Updated markdown structure reflecting any file path changes (add/remove/rename). Should match the file paths in the returned codeSnippets.'),
-  codeSnippets: z.array(AICodeSnippetSchema).describe('**COMPLETE and updated** JSON array of *all* website files, including unchanged ones, reflecting the modifications. CRITICAL: Return ALL files from the input `currentCodeSnippets` map, modified or not.'),
-  previewHtml: z.string().optional().describe('Updated self-contained HTML preview string for `src/app/page.tsx` **only if** its visual output is expected to change significantly due to the modifications. Otherwise, omit this field.'),
+  websiteStructure: z.string().describe('Updated markdown structure reflecting any file path changes (e.g., if a new JS file was added). Should match the file paths in the returned codeSnippets.'),
+  codeSnippets: z.array(AICodeSnippetSchema).describe('**COMPLETE and updated** JSON array of *all* website files (index.html, style.css, script.js, and any new files), including unchanged ones, reflecting the modifications. CRITICAL: Return ALL files from the input `currentCodeSnippets` map, modified or not.'),
+  previewHtml: z.string().optional().describe('Updated self-contained HTML preview string for `index.html` **only if** its visual output is expected to change significantly due to the modifications. If updated, CSS from `style.css` MUST be included within an inline `<style>` tag.'),
 }).describe('The raw structured output expected from the AI model after modification.');
 
 
@@ -64,23 +64,58 @@ export async function modifyWebsiteCode(
 
 // Define the input schema specifically for the prompt, including the stringified code
 const ModifyCodePromptInputSchema = ModifyWebsiteCodeInputSchema.extend({
-    stringifiedCodeSnippets: z.string().describe('The current code snippets stringified as a JSON map (filePath -> codeContent). This represents the entire current codebase.')
+    stringifiedCodeSnippets: z.string().describe('The current code snippets stringified as a JSON map (filePath -> codeContent). This represents the entire current codebase (index.html, style.css, script.js).')
 });
 
 
 // --- Genkit Prompt Definition ---
 const modifyCodePrompt = ai.definePrompt({
   name: 'modifyWebsiteCodePrompt',
-  model: gemini15Flash,
+  model: gemini15Flash, // Ensure model is specified
   input: {
     schema: ModifyCodePromptInputSchema,
+    // openapi: {
+    //   title: "ModifyCodePromptInput",
+    //   description: "Input for modifying existing HTML/CSS/JS code.",
+    //   type: "object",
+    //   properties: {
+    //     originalPrompt: { type: "string" },
+    //     currentCodeSnippets: { type: "object" }, // Schema defined above, but object here
+    //     userFeedback: { type: "string" },
+    //     currentWebsiteStructure: { type: "string", nullable: true },
+    //     currentPreviewHtml: { type: "string", nullable: true },
+    //     stringifiedCodeSnippets: { type: "string" }
+    //   },
+    //   required: ["originalPrompt", "currentCodeSnippets", "userFeedback", "stringifiedCodeSnippets"]
+    // }
   },
   output: {
     schema: AIOutputSchema,
     format: 'json',
+    // openapi: {
+    //   title: "ModifyCodeAIOutput",
+    //   description: "The modified website blueprint and preview.",
+    //   type: "object",
+    //   properties: {
+    //     websiteStructure: { type: "string" },
+    //     codeSnippets: {
+    //       type: "array",
+    //       items: {
+    //          type: "object",
+    //          properties: {
+    //             filePath: { type: "string" },
+    //             codeContent: { type: "string" }
+    //          },
+    //          required: ["filePath", "codeContent"]
+    //        }
+    //     },
+    //     previewHtml: { type: "string", nullable: true }
+    //   },
+    //   required: ["websiteStructure", "codeSnippets"]
+    // }
   },
-  prompt: `You are an expert full-stack web developer specializing in Next.js (App Router), React, TypeScript, and Tailwind CSS.
-You previously generated website code based on an original prompt. The user now has feedback or wants modifications to the **existing code provided**.
+  prompt: `You are an expert web developer specializing in **HTML, CSS, and vanilla JavaScript**.
+You previously generated website code (index.html, style.css, script.js) based on an original prompt. The user now has feedback or wants modifications to the **existing code provided**.
 
 **Original Prompt (for context):**
 \`\`\`
@@ -113,43 +148,36 @@ You previously generated website code based on an original prompt. The user now 
 
 **Instructions:**
 
-1.  **Analyze Feedback:** Carefully understand the user's request and how it applies to the **existing code provided** in \`stringifiedCodeSnippets\`. Identify the specific files and code sections that need modification based **only** on the feedback.
+1.  **Analyze Feedback:** Carefully understand the user's request and how it applies to the **existing code provided** in \`stringifiedCodeSnippets\` (index.html, style.css, script.js). Identify the specific files and code sections that need modification based **only** on the feedback.
 2.  **Apply Changes:** Modify the necessary code snippets according to the feedback. This might involve:
-    *   Changing component logic, props, or state management.
-    *   Updating styling using **Tailwind CSS theme variables** (e.g., \`bg-primary\`, not \`bg-blue-500\`). Use the \`cn\` utility for conditional classes.
-    *   Adding, removing, or renaming files/components **if explicitly requested**.
-    *   **CRITICAL:** If a file path changes (add/remove/rename), update the \`filePath\` and ensure **all import statements** referencing that file in *other* files are updated accordingly.
+    *   Changing HTML structure or content in \`index.html\`.
+    *   Updating CSS rules in \`style.css\` (e.g., changing colors, layout, fonts). Use standard CSS properties. Add/modify responsive rules using media queries if needed.
+    *   Updating JavaScript logic in \`script.js\` (e.g., fixing bugs, adding event listeners, modifying DOM manipulation).
+    *   Adding new files (e.g., another JS file, an image - represent image addition in HTML) **only if explicitly requested**. If a new JS file is added, ensure it's linked correctly in \`index.html\`.
     *   Correcting errors mentioned by the user or identified during analysis.
-    *   Adding new features or components **only if requested**.
+    *   Adding new features **only if requested**.
 3.  **Maintain Consistency & Quality:**
-    *   **React Imports:** Ensure \`import React from 'react';\` is present in *all* \`.tsx\` files using JSX.
-    *   **Default Exports:** Ensure *all* Page (\`page.tsx\`) and Layout (\`layout.tsx\`) files have a correct default export.
-    *   **Imports:** Verify all imports use correct alias paths (\`@/components/ui/...\`, \`@/components/...\`, \`@/lib/...\`) and are necessary. Remove unused imports.
-    *   **'use client':** Only add \`'use client';\` where necessary (hooks, event handlers).
-    *   **Theme Colors:** Strictly use Tailwind theme variables (e.g., \`text-foreground\`, \`bg-accent\`). **NO** hardcoded Tailwind classes like \`text-red-500\` or hex codes.
-    *   **Responsiveness:** Ensure changes maintain or improve responsiveness. Use Tailwind's responsive modifiers (e.g., \`md:p-8\`, \`lg:grid-cols-2\`).
-    *   **Accessibility:** Maintain or improve accessibility (semantic HTML, ARIA attributes).
-    *   **\`cn\` Utility:** Use the \`cn\` utility (\`import { cn } from '@/lib/utils';\`) for conditional class names.
-    *   **Runnable Code:** The final code for *all* files must be syntactically correct and runnable.
-4.  **Update Structure (if needed):** If file paths were added, removed, or renamed, update the hierarchical markdown structure (\`websiteStructure\`) to accurately reflect the *new* complete file structure. Otherwise, return the original structure or omit if not provided initially.
+    *   **HTML:** Ensure HTML is valid and semantic. Update links (\`href\`, \`src\`) if file paths change (though typically paths won't change much here).
+    *   **CSS:** Ensure CSS is well-formatted and correctly targets HTML elements. Maintain responsiveness.
+    *   **JavaScript:** Ensure JS is functional and uses modern practices. Ensure it correctly selects elements and adds listeners.
+    *   **Runnable Code:** The final code for *all* files (index.html, style.css, script.js) must be syntactically correct and runnable by opening \`index.html\` in a browser.
+4.  **Update Structure (if needed):** If file paths were added (e.g., a new JS file), update the simple markdown structure (\`websiteStructure\`) to accurately reflect the *new* complete file structure. Otherwise, return the original structure or omit if not provided initially.
 5.  **Update Preview (if needed):**
-    *   Evaluate if modifications to \`src/app/page.tsx\` (or its imported components) **significantly alter the visual output**.
-    *   If yes, regenerate the self-contained HTML preview (\`previewHtml\`) following the original guidelines (inline styles from Tailwind/theme, HSL vars, placeholders, no scripts/external CSS).
+    *   Evaluate if modifications to \`index.html\` or \`style.css\` **significantly alter the visual output**.
+    *   If yes, regenerate the self-contained HTML preview (\`previewHtml\`) following the original guidelines: take the **full updated \`index.html\` code** and embed the **full updated \`style.css\` code** within a \`<style>\` tag in the \`<head>\`. Remove external \`<link>\` and \`<script>\` tags from the preview HTML itself. Use placeholder images.
     *   If no significant visual change, **omit** the \`previewHtml\` field in your JSON output.
 6.  **Output Format:** Return the **complete, updated** blueprint as a valid JSON object matching the specified output schema:
     *   \`websiteStructure\`: Updated markdown structure (only if file paths changed).
-    *   \`codeSnippets\`: **JSON array** of objects (\`filePath\`, \`codeContent\`). **CRITICAL:** This array MUST contain **ALL** files from the input \`stringifiedCodeSnippets\`, including both modified and **unchanged** files, reflecting the complete codebase state after modifications. Do **NOT** omit unchanged files.
-    *   \`previewHtml\`: Optional updated self-contained HTML preview string (only include if regenerated due to significant visual changes in \`src/app/page.tsx\`).
+    *   \`codeSnippets\`: **JSON array** of objects (\`filePath\`, \`codeContent\`). **CRITICAL:** This array MUST contain **ALL** files from the input \`stringifiedCodeSnippets\` (usually index.html, style.css, script.js), including both modified and **unchanged** files, reflecting the complete codebase state after modifications. Do **NOT** omit unchanged files.
+    *   \`previewHtml\`: Optional updated self-contained HTML preview string (only include if regenerated due to significant visual changes).
 
 **Self-Correction Checklist Before Outputting:**
-*   Did I update import paths in other files if a file was renamed/moved?
-*   Does every \`.tsx\` file with JSX have \`import React from 'react';\`?
-*   Does every \`page.tsx\` and \`layout.tsx\` have a default export?
-*   Are all imports using correct alias paths (\`@/...\`)?
-*   Did I only use Tailwind theme colors (e.g., \`bg-primary\`, \`text-muted-foreground\`)? No hardcoded colors?
-*   Did I use responsive Tailwind classes (e.g., \`md:p-8\`)?
-*   Is the \`codeSnippets\` array **complete**, containing *all* original files (modified or unmodified)?
-*   Did I only include \`previewHtml\` if \`src/app/page.tsx\`'s visual output changed significantly?
+*   Did I modify the correct files (HTML, CSS, JS) based *only* on the feedback?
+*   Is the HTML valid and semantic? Are CSS/JS links correct?
+*   Is the CSS correct and responsive?
+*   Is the JS correct and functional (if modified/added)?
+*   Is the \`codeSnippets\` array **complete**, containing *all* original files (index.html, style.css, script.js), modified or unmodified?
+*   If \`previewHtml\` is included, does it contain the *full* modified HTML and the *full* modified CSS within an inline \`<style>\` tag? Are external links removed?
 *   Is the output valid JSON according to the schema?
 *   Does the \`websiteStructure\` accurately reflect the file paths in the returned \`codeSnippets\`?
 `,
@@ -177,7 +205,7 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
         stringifiedCodeSnippets: stringifiedCodeSnippets, // Pass stringified version for the prompt template
         userFeedback: input.userFeedback,
         currentWebsiteStructure: input.currentWebsiteStructure,
-        currentPreviewHtml: input.currentPreviewHtml,
+        currentPreviewHtml: input.currentPreviewHtml, // Pass current preview for context
     };
 
 
@@ -204,33 +232,11 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
       // Validate the array structure first
       const parsedSnippets = z.array(AICodeSnippetSchema).parse(output.codeSnippets);
 
-      // Convert array to record, applying minor corrections
+      // Convert array to record
       convertedCodeSnippets = parsedSnippets.reduce((acc, snippet) => {
         if (snippet.filePath && typeof snippet.filePath === 'string' && snippet.filePath.trim() !== '') {
            const trimmedPath = snippet.filePath.trim();
            let code = snippet.codeContent ?? '';
-
-           // Ensure React import if JSX is present
-           if (trimmedPath.endsWith('.tsx') && code.includes('<') && !code.match(/import\s+React\s*(,\s*{.*})?\s+from\s+['"]react['"]/)) {
-              console.warn(`Attempting to add missing React import to ${trimmedPath}`);
-              code = `import React from 'react';\n${code}`;
-           }
-
-           // Ensure default export for pages and layouts
-           const isPageOrLayout = trimmedPath.endsWith('page.tsx') || trimmedPath.endsWith('layout.tsx');
-            if (isPageOrLayout && !/export\s+default\s+(function|\w+|React\.FC)/.test(code)) {
-                 console.warn(`Attempting to add missing default export to ${trimmedPath}`);
-                  const componentNameMatch = code.match(/(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*[:=]\s*(?:React\.FC|<.*>\s*\(.*\)\s*=>|\(.*\)\s*=>))/);
-                 const resolvedName = componentNameMatch ? (componentNameMatch[1] || componentNameMatch[2]) : null;
-                 if (resolvedName) {
-                      code += `\n\nexport default ${resolvedName};`;
-                      console.log(`Added default export for ${resolvedName} in ${trimmedPath}`);
-                 } else {
-                      const defaultCompName = trimmedPath.includes('layout.tsx') ? 'Layout' : 'Page';
-                       code += `\n\n// Added basic default export by Flow\nexport default function ${defaultCompName}() { return <div>Generated ${defaultCompName}</div>; }`;
-                       console.error(`Could not determine component name for default export in ${trimmedPath}. Added a basic fallback.`);
-                 }
-             }
            acc[trimmedPath] = code;
         } else {
            console.warn(`Skipping snippet due to invalid or missing filePath: ${JSON.stringify(snippet)}`);
@@ -238,16 +244,26 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
         return acc;
       }, {} as FinalOutputCodeSnippets);
 
-        // CRITICAL CHECK: Ensure all original files are present in the output from the AI
+        // CRITICAL CHECK: Ensure all original essential files are present in the output from the AI
+        const essentialFiles = ['index.html', 'style.css', 'script.js'];
         const inputFilePaths = Object.keys(input.currentCodeSnippets);
         const outputFilePaths = Object.keys(convertedCodeSnippets);
-        const missingFiles = inputFilePaths.filter(path => !outputFilePaths.includes(path));
+
+        // Check essential files + any other files that were in the input
+        const requiredFiles = Array.from(new Set([...essentialFiles, ...inputFilePaths]));
+        const missingFiles = requiredFiles.filter(path => !outputFilePaths.includes(path));
+
 
         if (missingFiles.length > 0) {
             console.warn(`AI response is missing ${missingFiles.length} original files: ${missingFiles.join(', ')}. Re-adding them from input.`);
             // Add back missing files from the original input to prevent data loss
             missingFiles.forEach(path => {
-                convertedCodeSnippets[path] = input.currentCodeSnippets[path];
+                // Only add back if it was actually in the input, otherwise it might be a new file we don't want
+                if (input.currentCodeSnippets[path] !== undefined) {
+                    convertedCodeSnippets[path] = input.currentCodeSnippets[path];
+                } else {
+                    console.warn(`Tried to re-add missing file '${path}' but it wasn't in the original input.`);
+                }
             });
         }
 
@@ -267,268 +283,90 @@ const modifyWebsiteCodeFlow = ai.defineFlow<
         if (!convertedCodeSnippets[filePath]) {
             console.warn(`Essential file '${filePath}' is missing after modification. Adding default.`);
             convertedCodeSnippets[filePath] = defaultContent;
-             if (!output.websiteStructure.includes(filePath)) {
+             if (!output.websiteStructure || !output.websiteStructure.includes(filePath)) {
                 console.warn(`Adding '${filePath}' to websiteStructure fallback.`);
-                output.websiteStructure += `\n- ${filePath}`;
+                output.websiteStructure = (output.websiteStructure || '') + `\n- ${filePath}`;
              }
         }
     };
 
-      // Default globals.css content
-  const defaultGlobalsCss = `@tailwind base;
-@tailwind components;
-@tailwind utilities;
+    // Default index.html content
+    const defaultIndexHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modified Site</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>Welcome (Modified)</h1>
+    <p>This website was modified by AI.</p>
+    <script src="script.js" defer></script>
+</body>
+</html>`;
+    ensureFileExists('index.html', defaultIndexHtml);
 
-@layer base {
-  :root {
-    --background: 224 71.4% 4.1%; /* Dark blue */
-    --foreground: 210 20% 98%; /* Light gray */
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
-    --primary: 173 58.3% 53.1%; /* Teal */
-    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
-    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 173 58.3% 53.1%; /* Teal for focus rings */
-    --radius: 0.5rem;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
-     --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
-    --sidebar-foreground: 210 20% 98%; /* Light gray */
-    --sidebar-primary: 173 58.3% 53.1%; /* Teal */
-    --sidebar-primary-foreground: 220.9 39.3% 11%;
-    --sidebar-accent: 215 27.9% 16.9%;
-    --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 215 27.9% 16.9%;
-    --sidebar-ring: 173 58.3% 53.1%; /* Teal */
-  }
+    // Default style.css content
+    const defaultStyleCss = `/* Basic Reset */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: sans-serif; line-height: 1.6; padding: 20px; background-color: #f0f0f0; color: #222; }
+h1 { color: #004499; margin-bottom: 15px; }
+/* Add more modified styles here */
+`;
+    ensureFileExists('style.css', defaultStyleCss);
 
-  .dark {
-    --background: 224 71.4% 4.1%; /* Dark blue */
-    --foreground: 210 20% 98%; /* Light gray */
-    --card: 224 71.4% 4.1%;
-    --card-foreground: 210 20% 98%;
-    --popover: 224 71.4% 4.1%;
-    --popover-foreground: 210 20% 98%;
-    --primary: 173 58.3% 53.1%; /* Teal */
-    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
-    --secondary: 215 27.9% 16.9%;
-    --secondary-foreground: 210 20% 98%;
-    --muted: 215 27.9% 16.9%;
-    --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
-    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 215 27.9% 16.9%;
-    --input: 215 27.9% 16.9%;
-    --ring: 173 58.3% 53.1%; /* Teal */
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
-     --sidebar-background: 224 71.4% 4.1%; /* Dark blue */
-    --sidebar-foreground: 210 20% 98%; /* Light gray */
-    --sidebar-primary: 173 58.3% 53.1%; /* Teal */
-    --sidebar-primary-foreground: 220.9 39.3% 11%;
-    --sidebar-accent: 215 27.9% 16.9%;
-    --sidebar-accent-foreground: 210 20% 98%;
-    --sidebar-border: 215 27.9% 16.9%;
-    --sidebar-ring: 173 58.3% 53.1%; /* Teal */
-  }
-}
-
-@layer base {
-  * {
-    @apply border-border;
-  }
-  body {
-    @apply bg-background text-foreground;
-    font-feature-settings: "rlig" 1, "calt" 1;
-  }
-}`;
-  ensureFileExists('src/app/globals.css', defaultGlobalsCss);
-
-  // Default tailwind.config.ts content
-    const defaultTailwindConfig = `import type { Config } from "tailwindcss";
-
-const config = {
-    darkMode: ["class"],
-    content: [
-        './pages/**/*.{ts,tsx}',
-        './components/**/*.{ts,tsx}',
-        './app/**/*.{ts,tsx}',
-        './src/**/*.{ts,tsx}',
-	],
-    prefix: "",
-    theme: {
-        container: {
-            center: true,
-            padding: "2rem",
-            screens: {
-                "2xl": "1400px",
-            },
-        },
-        extend: {
-            colors: {
-                border: "hsl(var(--border))",
-                input: "hsl(var(--input))",
-                ring: "hsl(var(--ring))",
-                background: "hsl(var(--background))",
-                foreground: "hsl(var(--foreground))",
-                primary: {
-                    DEFAULT: "hsl(var(--primary))",
-                    foreground: "hsl(var(--primary-foreground))",
-                },
-                secondary: {
-                    DEFAULT: "hsl(var(--secondary))",
-                    foreground: "hsl(var(--secondary-foreground))",
-                },
-                destructive: {
-                    DEFAULT: "hsl(var(--destructive))",
-                    foreground: "hsl(var(--destructive-foreground))",
-                },
-                muted: {
-                    DEFAULT: "hsl(var(--muted))",
-                    foreground: "hsl(var(--muted-foreground))",
-                },
-                accent: {
-                    DEFAULT: "hsl(var(--accent))",
-                    foreground: "hsl(var(--accent-foreground))",
-                },
-                popover: {
-                    DEFAULT: "hsl(var(--popover))",
-                    foreground: "hsl(var(--popover-foreground))",
-                },
-                card: {
-                    DEFAULT: "hsl(var(--card))",
-                    foreground: "hsl(var(--card-foreground))",
-                },
-                 chart: {
-                  '1': 'hsl(var(--chart-1))',
-                  '2': 'hsl(var(--chart-2))',
-                  '3': 'hsl(var(--chart-3))',
-                  '4': 'hsl(var(--chart-4))',
-                  '5': 'hsl(var(--chart-5))'
-                },
-                sidebar: {
-                  DEFAULT: 'hsl(var(--sidebar-background))',
-                  foreground: 'hsl(var(--sidebar-foreground))',
-                  primary: 'hsl(var(--sidebar-primary))',
-                  'primary-foreground': 'hsl(var(--sidebar-primary-foreground))',
-                  accent: 'hsl(var(--sidebar-accent))',
-                  'accent-foreground': 'hsl(var(--sidebar-accent-foreground))',
-                  border: 'hsl(var(--sidebar-border))',
-                  ring: 'hsl(var(--sidebar-ring))'
-                }
-            },
-            borderRadius: {
-                lg: "var(--radius)",
-                md: "calc(var(--radius) - 2px)",
-                sm: "calc(var(--radius) - 4px)",
-            },
-            keyframes: {
-                "accordion-down": {
-                    from: { height: "0" },
-                    to: { height: "var(--radix-accordion-content-height)" },
-                },
-                "accordion-up": {
-                    from: { height: "var(--radix-accordion-content-height)" },
-                    to: { height: "0" },
-                },
-            },
-            animation: {
-                "accordion-down": "accordion-down 0.2s ease-out",
-                "accordion-up": "accordion-up 0.2s ease-out",
-            },
-            fontFamily: {
-                sans: ["var(--font-geist-sans)"],
-                mono: ["var(--font-geist-mono)"],
-            },
-        },
-    },
-    plugins: [require("tailwindcss-animate")],
-} satisfies Config;
-
-export default config;`;
-  ensureFileExists('tailwind.config.ts', defaultTailwindConfig);
-
-    // Default src/lib/utils.ts
-   const defaultUtilsTs = `import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
-}`;
-  ensureFileExists('src/lib/utils.ts', defaultUtilsTs);
-
-  // Default layout.tsx content
-    const defaultLayoutTsx = `import React from 'react';
-import './globals.css';
-import { GeistSans } from 'geist/font/sans';
-import { GeistMono } from 'geist/font/mono';
-import type { Metadata } from 'next';
-import { Toaster } from "@/components/ui/toaster";
-import { cn } from '@/lib/utils';
-
-export const metadata: Metadata = { title: 'Modified Site', description: 'Website modified by AI' };
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en" className={\`dark \${GeistSans.variable} \${GeistMono.variable}\`} suppressHydrationWarning>
-       <body className={cn(
-        "min-h-screen bg-background font-sans antialiased",
-        // GeistSans.variable, // Already applied in html tag
-        // GeistMono.variable
-      )}>
-        {children}
-        <Toaster />
-      </body>
-    </html>
-  );
-}`;
-    ensureFileExists('src/app/layout.tsx', defaultLayoutTsx);
-
-    // Default page.tsx content
-    const defaultPageTsx = `import React from 'react';
-import { cn } from '@/lib/utils'; // Import cn for potential future use
-
-export default function HomePage() {
-  return (
-    <main className={cn("flex min-h-screen flex-col items-center justify-center p-8 md:p-24")}>
-      <h1 className="text-3xl md:text-4xl font-bold mb-4 text-primary text-center">Welcome (Modified)</h1>
-      <p className="text-base md:text-lg text-muted-foreground text-center">Content modified by AI.</p>
-    </main>
-  );
-}`;
-     ensureFileExists('src/app/page.tsx', defaultPageTsx);
+    // Default script.js content
+    const defaultScriptJs = `// Modified JavaScript
+console.log("Website script (modified) loaded.");
+`;
+    ensureFileExists('script.js', defaultScriptJs);
     // --- End Fallback Generation ---
+
+    // --- Generate or Refine Preview HTML ---
+    let finalPreviewHtml = output.previewHtml; // Start with AI's potential preview
+
+    // If AI provided a preview, use it (trusting it followed instructions)
+    // Otherwise, if index.html content exists, generate the preview manually
+    if (finalPreviewHtml && finalPreviewHtml !== input.currentPreviewHtml) {
+         console.log("Using modified previewHtml provided by AI.");
+         // Optional: Add further validation/cleaning here if needed
+    } else if (!finalPreviewHtml && convertedCodeSnippets['index.html']) {
+        console.warn("AI did not provide an updated previewHtml or it was unchanged. Generating preview from modified files.");
+        const htmlContent = convertedCodeSnippets['index.html'];
+        const cssContent = convertedCodeSnippets['style.css'] || '';
+
+        const headEndTag = '</head>';
+        const styleTag = `<style>\n${cssContent}\n</style>`;
+        const headIndex = htmlContent.toLowerCase().indexOf(headEndTag);
+
+        if (headIndex !== -1) {
+            finalPreviewHtml = htmlContent.slice(0, headIndex) + styleTag + htmlContent.slice(headIndex);
+            // Clean up external links from the preview
+            finalPreviewHtml = finalPreviewHtml.replace(/<link\s+rel="stylesheet"[^>]*>/gi, '');
+            finalPreviewHtml = finalPreviewHtml.replace(/<script\s+src="[^"]*"[^>]*><\/script>/gi, ''); // Remove script tags too
+            console.log("Fallback preview generated successfully from modified files.");
+        } else {
+            console.error("Could not find </head> tag in modified index.html to inject styles for preview.");
+            finalPreviewHtml = `<html><head><title>Preview</title>${styleTag}</head><body>${htmlContent}</body></html>`;
+        }
+    } else if (input.currentPreviewHtml && !finalPreviewHtml){
+        // If AI didn't provide one, and we couldn't generate one, but there was an old one, keep the old one.
+        console.log("No new preview provided or generated, retaining previous preview.");
+        finalPreviewHtml = input.currentPreviewHtml;
+    }
+     else {
+        console.error("Could not generate preview: index.html content might be missing or issue finding head tag.");
+         finalPreviewHtml = input.currentPreviewHtml ?? "<p>Error: Preview could not be generated.</p>"; // Keep old or show error
+    }
+     // --- End Preview HTML Generation ---
 
 
     // Construct the final output object
-    // Use the AI-generated preview if available, otherwise fallback to the previous preview
     const finalOutput: ModifyWebsiteCodeOutput = {
       websiteStructure: output.websiteStructure,
       codeSnippets: convertedCodeSnippets, // Use the converted record with fallbacks
-      // Use the AI's preview if it exists AND is different from the input preview.
-      // Otherwise, use the input preview (or undefined if none was provided initially).
-      previewHtml: (output.previewHtml && output.previewHtml !== input.currentPreviewHtml)
-                     ? output.previewHtml
-                     : input.currentPreviewHtml,
+      previewHtml: finalPreviewHtml, // Use the potentially updated/generated preview
     };
 
 
