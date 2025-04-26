@@ -12,134 +12,142 @@ import {ai} from '@/ai/ai-instance';
 import {z} from 'genkit';
 import { gemini15Flash } from '@genkit-ai/googleai'; // Import the specific model
 
-const WebsiteBlueprintGenerationInputSchema = z.object({
-  prompt: z.string().describe('A prompt describing the website to create.'),
-});
-// Export the inferred type for input
-export type WebsiteBlueprintGenerationInput = z.infer<typeof WebsiteBlueprintGenerationInputSchema>;
-
-
 // --- Define Schemas Internally (Do Not Export) ---
 
-// Define the schema for individual code snippets the AI *actually* outputs
-// Do NOT export schema objects from 'use server' files
+const WebsiteBlueprintGenerationInputSchema = z.object({
+  prompt: z.string().describe('A detailed prompt describing the website to create, including desired pages, features, and basic styling.'),
+});
+
 const AICodeSnippetSchema = z.object({
     filePath: z.string().min(1).describe("Full file path (e.g., 'src/app/page.tsx')"),
-    codeContent: z.string().describe("Code content for the file")
+    codeContent: z.string().describe("Complete and runnable code content for the file")
 }).describe("Represents a single file with its path and code content.");
 
-// Define the schema the AI *actually* outputs - Use an array for code snippets
-// Do NOT export schema objects from 'use server' files
+
 const AIOutputSchema = z.object({
-  websiteStructure: z.string().describe('A hierarchical structure of the website, including pages and components, using markdown lists.'),
-  codeSnippets: z.array(AICodeSnippetSchema).describe('An array of objects, each containing a filePath and its corresponding codeContent. Must include all necessary files for a basic runnable Next.js app.'),
-  previewHtml: z.string().optional().describe('A self-contained HTML string representing a preview of the main page (src/app/page.tsx), including basic inline styles derived from the component structure and Tailwind classes. Should not include external scripts or complex JS beyond basic HTML structure.')
+  websiteStructure: z.string().describe('A hierarchical structure of the website, including pages and components, using markdown lists. Must accurately reflect the generated file paths in codeSnippets.'),
+  codeSnippets: z.array(AICodeSnippetSchema).describe('An array of objects, each containing a `filePath` and its corresponding `codeContent`. CRITICAL: Must include **ALL** necessary files for a runnable Next.js app (layout, page, globals.css, tailwind.config.ts, any generated components) based on the user prompt.'),
+  previewHtml: z.string().optional().describe('A self-contained HTML string representing a preview of the main page (`src/app/page.tsx`), including basic inline styles derived from the component structure and Tailwind classes. Should not include external scripts or complex JS.')
 }).describe('The structured output expected from the AI model.');
 
 
-// Define the final output structure expected by the application for code snippets
-// Do NOT export schema objects from 'use server' files
 const FinalOutputCodeSnippetsSchema = z.record(
-    z.string().min(1).describe("File path (e.g., 'src/app/page.tsx')"), // Key: file path (ensure non-empty)
-    z.string().describe("Code content for the file")  // Value: code content
+    z.string().min(1).describe("File path (e.g., 'src/app/page.tsx')"),
+    z.string().describe("Code content for the file")
 ).describe('A map of file names (keys) to code snippets (values) for the website.');
-// Export the inferred type for code snippets
-export type FinalOutputCodeSnippets = z.infer<typeof FinalOutputCodeSnippetsSchema>;
 
 
-// Define the final output type combining the structure, code snippets (as a record), and preview HTML
-// Do NOT export schema objects from 'use server' files
 const WebsiteBlueprintGenerationOutputSchema = z.object({
     websiteStructure: z.string(),
-    codeSnippets: FinalOutputCodeSnippetsSchema, // Final output uses the record schema
-    previewHtml: z.string().optional(), // Include preview HTML in the final output
+    codeSnippets: FinalOutputCodeSnippetsSchema,
+    previewHtml: z.string().optional(),
 });
-// Export the inferred type for output
+
+// --- Export Types Only ---
+export type WebsiteBlueprintGenerationInput = z.infer<typeof WebsiteBlueprintGenerationInputSchema>;
+export type FinalOutputCodeSnippets = z.infer<typeof FinalOutputCodeSnippetsSchema>;
 export type WebsiteBlueprintGenerationOutput = z.infer<typeof WebsiteBlueprintGenerationOutputSchema>;
 
 
-// Define the async function wrapper that calls the flow
+// --- Wrapper Function ---
 export async function websiteBlueprintGeneration(
   input: WebsiteBlueprintGenerationInput
 ): Promise<WebsiteBlueprintGenerationOutput> {
   return websiteBlueprintGenerationFlow(input);
 }
 
+
+// --- Genkit Prompt Definition ---
 const prompt = ai.definePrompt({
   name: 'websiteBlueprintGenerationPrompt',
-  model: gemini15Flash, // Explicitly specify the model
+  model: gemini15Flash,
   input: {
     schema: WebsiteBlueprintGenerationInputSchema,
   },
   output: {
-    schema: AIOutputSchema, // Use the AI-specific output schema here (with array for snippets)
-    format: 'json', // Ensure the output format is JSON
+    schema: AIOutputSchema,
+    format: 'json',
   },
-  // Use template literals for the prompt string, escaping internal backticks
-  prompt: `You are an expert full-stack web developer specializing in Next.js (App Router), React, TypeScript, and Tailwind CSS.
+  prompt: `You are an expert full-stack web developer specializing in Next.js (App Router), React, TypeScript, and Tailwind CSS. Your task is to generate a **complete and runnable** website blueprint based **strictly** on the user's prompt.
 
-You will generate a **complete and runnable** website blueprint, including file structure, code snippets, and a basic HTML preview, based on the user's prompt. The generated code MUST be functional within a standard Next.js project using the App Router and pre-configured ShadCN UI components.
+**User Prompt:**
+\`\`\`
+{{{prompt}}}
+\`\`\`
 
-**Core Requirements & Instructions:**
+**Core Instructions & Requirements:**
 
-1.  **Analyze Prompt:** Carefully understand the user's requirements for the website functionality and content.
-2.  **Design Structure:**
-    *   Create a logical file structure for a Next.js App Router application (\`src/app/\`, \`src/components/\`, etc.).
-    *   Include essential page files (e.g., \`src/app/page.tsx\`, \`src/app/about/page.tsx\`).
-    *   **CRITICAL:** Include a root layout file: \`src/app/layout.tsx\`.
-    *   If the structure involves subdirectories within \`src/app/\` (e.g., \`src/app/dashboard/\`), generate a \`layout.tsx\` for **each subdirectory** to ensure proper routing and component composition.
-    *   Include component files under \`src/components/\` (e.g., \`src/components/Header.tsx\`, \`src/components/ui/button.tsx\` if needed, though ShadCN is pre-installed at '@/components/ui').
-    *   Represent the structure as a hierarchical markdown list in \`websiteStructure\`. Ensure paths are accurate.
-3.  **Generate Code Snippets:** Create syntactically correct and runnable code for *every* file identified in the structure.
-    *   **Essential Files:**
-        *   \`src/app/layout.tsx\`: Must contain a basic root layout importing \`globals.css\`, setting up HTML/body tags, and rendering \`{children}\`. Include necessary font imports (Geist Sans/Mono) and the Toaster component.
-        *   \`src/app/page.tsx\`: The main entry point page component.
-        *   Subdirectory \`layout.tsx\` files: Should define layouts specific to their routes, rendering \`{children}\`.
-    *   **React & Next.js Best Practices:**
-        *   Use TypeScript and functional components.
-        *   **Import React:** Critically important - \`import React from 'react';\` MUST be included at the top of any \`.tsx\` file that uses JSX (e.g., contains HTML-like tags \`<div>\`).
-        *   **Client Components:** Add \`'use client';\` at the top ONLY if the component uses React Hooks (useState, useEffect, useContext, etc.) or event handlers (onClick, onChange, etc.). Server Components are the default. Pages often need to be client components if they are interactive.
-        *   **Props:** Define component props using TypeScript interfaces or types (e.g., \`interface MyComponentProps { ... }\`).
-        *   **Default Exports:** All Page files (\`page.tsx\`) and Layout files (\`layout.tsx\`) MUST have a \`export default function ...\` or \`export default MyComponent;\`.
-        *   **Component Imports:** Ensure any custom components used within pages or other components are correctly imported using alias paths (e.g., \`import Header from '@/components/Header';\`). Also import necessary ShadCN components (e.g., \`import { Button } from '@/components/ui/button';\`).
-    *   **Styling & UI:**
-        *   Use Tailwind CSS utility classes exclusively for styling.
-        *   **Theme Colors:** Strictly use theme variables defined in 'globals.css' (e.g., \`bg-primary\`, \`text-accent-foreground\`, \`border\`). Do **NOT** use hardcoded color classes like \`text-red-500\` or hex codes.
-        *   **ShadCN UI:** Utilize pre-installed ShadCN UI components (available via \`@/components/ui/...\`) where appropriate. Ensure correct import paths and usage.
-        *   **Icons:** Use 'lucide-react' for icons (e.g., \`import { Home } from 'lucide-react';\`). Double-check that the icon name exists in the 'lucide-react' library.
-    *   **Dependencies:** Assume only standard Next.js dependencies + React + Tailwind + clsx + tailwind-merge + lucide-react + ShadCN UI components + zod + genkit + file-saver + jszip are available. Do not import or use other libraries.
-    *   **Runnable Code:** Prioritize generating code that is syntactically correct, imports all dependencies, and is **immediately runnable** within the described project setup. Avoid overly complex or placeholder logic where possible, implement the requested features simply.
+1.  **Understand the Prompt:** Analyze the user's request thoroughly. Identify the required pages (e.g., home, about, contact), components (e.g., header, footer, product card), features (e.g., simple form, image gallery), and any mentioned styling preferences. **Generate ONLY what the prompt asks for.** Do not add extra pages or features not explicitly requested.
+2.  **Design File Structure:**
+    *   Create a logical file structure for a Next.js App Router application within the \`src/\` directory (\`src/app/\`, \`src/components/\`, \`src/lib/\`).
+    *   **Essential Files:** Always include:
+        *   \`src/app/layout.tsx\` (root layout)
+        *   \`src/app/page.tsx\` (home page)
+        *   \`src/app/globals.css\` (Tailwind setup)
+        *   \`tailwind.config.ts\` (Tailwind config)
+        *   \`src/lib/utils.ts\` (for the \`cn\` utility)
+    *   Create page files (\`page.tsx\`) within \`src/app/\` for each requested page (e.g., \`src/app/about/page.tsx\`).
+    *   Create layout files (\`layout.tsx\`) for the root (\`src/app/layout.tsx\`) and for any subdirectories created within \`src/app/\` (e.g., \`src/app/dashboard/layout.tsx\`) if the prompt implies nested layouts or shared elements within a section.
+    *   Place reusable components under \`src/components/\` (e.g., \`src/components/Header.tsx\`).
+    *   Use ShadCN UI components from \`@/components/ui/...\` when appropriate (e.g., Button, Card).
+    *   Represent the *exact* generated structure as a hierarchical markdown list in the \`websiteStructure\` output field. Ensure paths match the \`codeSnippets\` filePaths.
+3.  **Generate Code Snippets:** Create syntactically correct, **runnable**, and high-quality code for **every single file** identified in the structure.
+    *   **Framework:** Use Next.js App Router, React functional components, and TypeScript.
+    *   **React Imports:** **Critically important:** \`import React from 'react';\` MUST be included at the top of any \`.tsx\` file that uses JSX (e.g., contains HTML-like tags like \`<div>\`).
+    *   **Default Exports:** All Page (\`page.tsx\`) and Layout (\`layout.tsx\`) files MUST have a correct default export (e.g., \`export default function MyPage() { ... }\`).
+    *   **'use client':** Add \`'use client';\` ONLY if the component **requires** client-side interactivity (e.g., uses React Hooks like \`useState\`, \`useEffect\`, or event handlers like \`onClick\`). Server Components are the default. Be conservative with client components.
+    *   **Imports:** Ensure all imports (custom components, ShadCN UI, hooks, utils, \`lucide-react\`) use the correct alias paths (\`@/components/...\`, \`@/lib/...\`, etc.) and are necessary. Remove unused imports.
+    *   **Styling:**
+        *   Use **Tailwind CSS utility classes exclusively**.
+        *   **Theme Colors:** Strictly use theme variables from \`globals.css\` (e.g., \`bg-primary\`, \`text-accent-foreground\`, \`border-border\`). **DO NOT** use hardcoded color classes (\`text-red-500\`) or hex codes (\`#FF0000\`).
+        *   **Responsiveness:** Use Tailwind's responsive modifiers (e.g., \`md:p-8\`, \`lg:grid-cols-2\`) to ensure layouts adapt to different screen sizes. Generate responsive code by default.
+        *   **ShadCN UI:** Utilize pre-installed ShadCN UI components correctly, importing them from \`@/components/ui/...\`.
+    *   **Icons:** Use \`lucide-react\` icons. Double-check icon names exist in the library (e.g., \`import { Home } from 'lucide-react';\`).
+    *   **Accessibility (a11y):** Include basic accessibility considerations like ARIA attributes (\`aria-label\`, \`role\`) where appropriate, especially for interactive elements like buttons and inputs. Use semantic HTML tags.
+    *   **\`cn\` Utility:** Use the \`cn\` utility from \`@/lib/utils\` for conditional or combined class names. (\`import { cn } from '@/lib/utils';\`)
+    *   **Runnable Code:** Prioritize generating code that is **immediately runnable** and reflects the user's prompt accurately. Avoid complex logic placeholders; implement requested features simply and correctly. Ensure components receive necessary props.
 4.  **Generate HTML Preview:** Create a **self-contained HTML preview** string (\`previewHtml\`) based **only** on the structure and styles of the main page component (\`src/app/page.tsx\`).
     *   Translate the React/JSX structure and Tailwind classes into basic HTML tags (\`div\`, \`p\`, \`h1\`, etc.) and **inline CSS styles**.
     *   Use HSL theme variables for colors (e.g., \`style="background-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); padding: 1rem;"\`).
     *   Keep it simple: basic layout representation. Use placeholder images (\`https://picsum.photos/width/height\`) if the component uses images.
-    *   **Strictly No Scripts/External CSS:** Do not include \`<script>\` tags or \`<link>\` tags for external resources. The preview is intended for direct rendering in an iframe \`srcdoc\`.
-5.  **Quality Check (Self-Correction):** Before finalizing the output:
-    *   Does \`src/app/layout.tsx\` exist, import React, and have a default export?
-    *   Does \`src/app/page.tsx\` exist, import React, have a default export, and import any custom components it uses (like \`Header\`)?
-    *   Do all components using JSX have \`import React from 'react';\`?
-    *   Do all pages/layouts have default exports?
-    *   Are all import paths correct (using \`@/components/...\`, \`@/components/ui/...\`, \`lucide-react\`)?
-    *   Are only theme colors used for styling?
-    *   Is the code generally runnable?
+    *   **Strictly No Scripts/External CSS:** Do not include \`<script>\` tags or \`<link>\` tags for external resources.
+5.  **Self-Correction Checklist Before Outputting:**
+    *   Does the generated structure and code **directly address** the user's prompt requirements?
+    *   Are **all necessary files** included in \`codeSnippets\` (layout, page, globals.css, tailwind.config.ts, utils.ts, components)?
+    *   Does every \`.tsx\` file with JSX have \`import React from 'react';\`?
+    *   Do all \`page.tsx\` and \`layout.tsx\` files have a default export?
+    *   Are all import paths correct (using \`@/...\`)?
+    *   Are only theme colors used for styling (e.g., \`bg-primary\`)? No hardcoded colors?
+    *   Is Tailwind's responsive design used (e.g., \`md:text-lg\`)?
+    *   Is the \`cn\` utility imported and used where necessary?
+    *   Is the code syntactically correct and likely runnable?
+    *   Does \`websiteStructure\` accurately reflect the generated \`codeSnippets\` file paths?
+    *   Is the output valid JSON according to the schema?
 6.  **Output Format:** Return the results as a valid JSON object matching the specified output schema:
     *   \`websiteStructure\`: Markdown string.
-    *   \`codeSnippets\`: **JSON array** of objects, each with \`filePath\` (string) and \`codeContent\` (string). Ensure *all* necessary files are included.
+    *   \`codeSnippets\`: **JSON array** of objects, each with \`filePath\` (string) and \`codeContent\` (string). Must be complete.
     *   \`previewHtml\`: Optional HTML string.
 
-User Prompt:
-{{{prompt}}}
+**Example Snippet Generation (Illustrative):**
+If prompt asks for a button, generate:
+\`\`\`json
+{
+  "filePath": "src/app/page.tsx",
+  "codeContent": "import React from 'react';\\nimport { Button } from '@/components/ui/button';\\n\\nexport default function HomePage() {\\n  return (\\n    <main className='flex min-h-screen flex-col items-center justify-center p-4'>\\n      <Button>Click Me</Button>\\n    </main>\\n  );\\n}"
+}
+\`\`\`
 `,
 });
+
 
 // Define the flow
 const websiteBlueprintGenerationFlow = ai.defineFlow<
   typeof WebsiteBlueprintGenerationInputSchema,
-  typeof WebsiteBlueprintGenerationOutputSchema // Flow returns the *final* structure (with record for snippets)
+  typeof WebsiteBlueprintGenerationOutputSchema
 >({
   name: 'websiteBlueprintGenerationFlow',
   inputSchema: WebsiteBlueprintGenerationInputSchema,
-  outputSchema: WebsiteBlueprintGenerationOutputSchema, // Final output schema
+  outputSchema: WebsiteBlueprintGenerationOutputSchema,
 },
 async input => {
   // Call the prompt which uses AIOutputSchema
@@ -157,7 +165,6 @@ async input => {
 
     // Convert array to record, applying minor corrections
     convertedCodeSnippets = parsedSnippets.reduce((acc, snippet) => {
-        // Basic validation for filePath just in case
         if (snippet.filePath && typeof snippet.filePath === 'string' && snippet.filePath.trim() !== '') {
             const trimmedPath = snippet.filePath.trim();
             let code = snippet.codeContent ?? '';
@@ -170,13 +177,14 @@ async input => {
 
             // Ensure default export for pages and layouts
             const isPageOrLayout = trimmedPath.endsWith('page.tsx') || trimmedPath.endsWith('layout.tsx');
-            if (isPageOrLayout && !/export\s+default\s+(function|\w+)/.test(code)) {
+            if (isPageOrLayout && !/export\s+default\s+(function|\w+|React\.FC)/.test(code)) {
                  console.warn(`Attempting to add missing default export to ${trimmedPath}`);
-                 // Basic fallback - might need refinement
-                 const componentNameMatch = code.match(/(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*=\s*\(.*\)\s*=>)/);
+                 // Basic fallback - might need refinement based on actual component structure
+                 const componentNameMatch = code.match(/(?:function\s+(\w+)\s*\(|const\s+(\w+)\s*[:=]\s*(?:React\.FC|<.*>\s*\(.*\)\s*=>|\(.*\)\s*=>))/);
                  const resolvedName = componentNameMatch ? (componentNameMatch[1] || componentNameMatch[2]) : null;
                  if (resolvedName) {
                       code += `\n\nexport default ${resolvedName};`;
+                      console.log(`Added default export for ${resolvedName} in ${trimmedPath}`);
                  } else {
                       const defaultCompName = trimmedPath.includes('layout.tsx') ? 'Layout' : 'Page';
                        code += `\n\n// Added basic default export by Flow\nexport default function ${defaultCompName}() { return <div>Generated ${defaultCompName}</div>; }`;
@@ -201,17 +209,23 @@ async input => {
   }
 
 
-  // Construct the final output object conforming to WebsiteBlueprintGenerationOutputSchema
-  const finalOutput: WebsiteBlueprintGenerationOutput = {
-    websiteStructure: output.websiteStructure,
-    codeSnippets: convertedCodeSnippets, // Use the converted record
-    previewHtml: output.previewHtml, // Include the preview HTML
+  // --- Fallback Generation for Essential Files ---
+  const ensureFileExists = (filePath: string, defaultContent: string) => {
+      if (!convertedCodeSnippets[filePath]) {
+          console.warn(`Essential file '${filePath}' is missing. Adding default.`);
+          convertedCodeSnippets[filePath] = defaultContent;
+
+          // Also add to structure if missing there too
+          if (!output.websiteStructure.includes(filePath)) {
+             console.warn(`Adding '${filePath}' to websiteStructure fallback.`);
+             // Very basic addition, might not preserve hierarchy perfectly
+             output.websiteStructure += `\n- ${filePath}`;
+          }
+      }
   };
 
-  // Basic validation: Check if essential files are present and add fallbacks if missing
-  if (!finalOutput.codeSnippets['src/app/globals.css']) {
-     console.warn("Essential file 'src/app/globals.css' is missing. Adding default.");
-     finalOutput.codeSnippets['src/app/globals.css'] = `@tailwind base;
+  // Default globals.css content
+  const defaultGlobalsCss = `@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
@@ -223,19 +237,19 @@ async input => {
     --card-foreground: 210 20% 98%;
     --popover: 224 71.4% 4.1%;
     --popover-foreground: 210 20% 98%;
-    --primary: 210 20% 98%;
-    --primary-foreground: 220.9 39.3% 11%;
+    --primary: 173 58.3% 53.1%; /* Teal */
+    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
     --secondary: 215 27.9% 16.9%;
     --secondary-foreground: 210 20% 98%;
     --muted: 215 27.9% 16.9%;
     --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 173 58.3% 53.1%; /* Teal */
-    --accent-foreground: 220.9 39.3% 11%;
+    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
+    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 20% 98%;
     --border: 215 27.9% 16.9%;
     --input: 215 27.9% 16.9%;
-    --ring: 173 58.3% 53.1%; /* Teal */
+    --ring: 173 58.3% 53.1%; /* Teal for focus rings */
     --radius: 0.5rem;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
@@ -259,14 +273,14 @@ async input => {
     --card-foreground: 210 20% 98%;
     --popover: 224 71.4% 4.1%;
     --popover-foreground: 210 20% 98%;
-    --primary: 210 20% 98%;
-    --primary-foreground: 220.9 39.3% 11%;
+    --primary: 173 58.3% 53.1%; /* Teal */
+    --primary-foreground: 220.9 39.3% 11%; /* Dark text for contrast on teal */
     --secondary: 215 27.9% 16.9%;
     --secondary-foreground: 210 20% 98%;
     --muted: 215 27.9% 16.9%;
     --muted-foreground: 217.9 10.6% 64.9%;
-    --accent: 173 58.3% 53.1%; /* Teal */
-    --accent-foreground: 220.9 39.3% 11%;
+    --accent: 210 20% 98%; /* Light gray - Often used for hover/active states */
+    --accent-foreground: 220.9 39.3% 11%; /* Darker text for contrast on light gray accent */
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 20% 98%;
     --border: 215 27.9% 16.9%;
@@ -297,132 +311,141 @@ async input => {
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }`;
-  }
-  if (!finalOutput.codeSnippets['tailwind.config.ts']) {
-       console.warn("Essential file 'tailwind.config.ts' is missing. Adding default.");
-       finalOutput.codeSnippets['tailwind.config.ts'] = `import type { Config } from "tailwindcss";
+  ensureFileExists('src/app/globals.css', defaultGlobalsCss);
 
-export default {
+  // Default tailwind.config.ts content
+  const defaultTailwindConfig = `import type { Config } from "tailwindcss";
+
+const config = {
     darkMode: ["class"],
     content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
-  theme: {
-    container: {
-      center: true,
-      padding: "2rem",
-      screens: {
-        "2xl": "1400px",
-      },
+        './pages/**/*.{ts,tsx}',
+        './components/**/*.{ts,tsx}',
+        './app/**/*.{ts,tsx}',
+        './src/**/*.{ts,tsx}',
+    ],
+    prefix: "",
+    theme: {
+        container: {
+            center: true,
+            padding: "2rem",
+            screens: {
+                "2xl": "1400px",
+            },
+        },
+        extend: {
+            colors: {
+                border: "hsl(var(--border))",
+                input: "hsl(var(--input))",
+                ring: "hsl(var(--ring))",
+                background: "hsl(var(--background))",
+                foreground: "hsl(var(--foreground))",
+                primary: {
+                    DEFAULT: "hsl(var(--primary))",
+                    foreground: "hsl(var(--primary-foreground))",
+                },
+                secondary: {
+                    DEFAULT: "hsl(var(--secondary))",
+                    foreground: "hsl(var(--secondary-foreground))",
+                },
+                destructive: {
+                    DEFAULT: "hsl(var(--destructive))",
+                    foreground: "hsl(var(--destructive-foreground))",
+                },
+                muted: {
+                    DEFAULT: "hsl(var(--muted))",
+                    foreground: "hsl(var(--muted-foreground))",
+                },
+                accent: {
+                    DEFAULT: "hsl(var(--accent))",
+                    foreground: "hsl(var(--accent-foreground))",
+                },
+                popover: {
+                    DEFAULT: "hsl(var(--popover))",
+                    foreground: "hsl(var(--popover-foreground))",
+                },
+                card: {
+                    DEFAULT: "hsl(var(--card))",
+                    foreground: "hsl(var(--card-foreground))",
+                },
+                chart: {
+                  '1': 'hsl(var(--chart-1))',
+                  '2': 'hsl(var(--chart-2))',
+                  '3': 'hsl(var(--chart-3))',
+                  '4': 'hsl(var(--chart-4))',
+                  '5': 'hsl(var(--chart-5))'
+                },
+                sidebar: {
+                  DEFAULT: 'hsl(var(--sidebar-background))',
+                  foreground: 'hsl(var(--sidebar-foreground))',
+                  primary: 'hsl(var(--sidebar-primary))',
+                  'primary-foreground': 'hsl(var(--sidebar-primary-foreground))',
+                  accent: 'hsl(var(--sidebar-accent))',
+                  'accent-foreground': 'hsl(var(--sidebar-accent-foreground))',
+                  border: 'hsl(var(--sidebar-border))',
+                  ring: 'hsl(var(--sidebar-ring))'
+                }
+            },
+            borderRadius: {
+                lg: "var(--radius)",
+                md: "calc(var(--radius) - 2px)",
+                sm: "calc(var(--radius) - 4px)",
+            },
+            keyframes: {
+                "accordion-down": {
+                    from: { height: "0" },
+                    to: { height: "var(--radix-accordion-content-height)" },
+                },
+                "accordion-up": {
+                    from: { height: "var(--radix-accordion-content-height)" },
+                    to: { height: "0" },
+                },
+            },
+            animation: {
+                "accordion-down": "accordion-down 0.2s ease-out",
+                "accordion-up": "accordion-up 0.2s ease-out",
+            },
+            fontFamily: {
+                sans: ["var(--font-geist-sans)"],
+                mono: ["var(--font-geist-mono)"],
+            },
+        },
     },
-    extend: {
-      colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
-        },
-        destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
-        },
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        popover: {
-          DEFAULT: "hsl(var(--popover))",
-          foreground: "hsl(var(--popover-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
-        chart: {
-          '1': 'hsl(var(--chart-1))',
-          '2': 'hsl(var(--chart-2))',
-          '3': 'hsl(var(--chart-3))',
-          '4': 'hsl(var(--chart-4))',
-          '5': 'hsl(var(--chart-5))'
-        },
-        sidebar: {
-          DEFAULT: 'hsl(var(--sidebar-background))',
-          foreground: 'hsl(var(--sidebar-foreground))',
-          primary: 'hsl(var(--sidebar-primary))',
-          'primary-foreground': 'hsl(var(--sidebar-primary-foreground))',
-          accent: 'hsl(var(--sidebar-accent))',
-          'accent-foreground': 'hsl(var(--sidebar-accent-foreground))',
-          border: 'hsl(var(--sidebar-border))',
-          ring: 'hsl(var(--sidebar-ring))'
-        }
-      },
-      borderRadius: {
-        lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)'
-      },
-      keyframes: {
-        'accordion-down': {
-          from: {
-            height: '0'
-          },
-          to: {
-            height: 'var(--radix-accordion-content-height)'
-          }
-        },
-        'accordion-up': {
-          from: {
-            height: 'var(--radix-accordion-content-height)'
-          },
-          to: {
-            height: '0'
-          }
-        }
-      },
-      animation: {
-        'accordion-down': 'accordion-down 0.2s ease-out',
-        'accordion-up': 'accordion-up 0.2s ease-out'
-      }
-    }
-  },
-  plugins: [require("tailwindcss-animate")],
-} satisfies Config;`;
-  }
-  if (!finalOutput.codeSnippets['src/app/layout.tsx']) {
-     console.warn("Essential file 'src/app/layout.tsx' is missing in the generated blueprint. Adding fallback.");
-     finalOutput.codeSnippets['src/app/layout.tsx'] = `import React from 'react';
+    plugins: [require("tailwindcss-animate")],
+} satisfies Config;
+
+export default config;`;
+  ensureFileExists('tailwind.config.ts', defaultTailwindConfig);
+
+  // Default src/lib/utils.ts
+   const defaultUtilsTs = `import { clsx, type ClassValue } from "clsx"
+import { twMerge } from "tailwind-merge"
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs))
+}`;
+  ensureFileExists('src/lib/utils.ts', defaultUtilsTs);
+
+
+  // Default layout.tsx content
+  const defaultLayoutTsx = `import React from 'react';
 import './globals.css';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { GeistSans } from 'geist/font/sans';
+import { GeistMono } from 'geist/font/mono';
 import type { Metadata } from 'next';
 import { Toaster } from "@/components/ui/toaster";
 import { cn } from '@/lib/utils';
-
-const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'], display: 'swap' });
-const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'], display: 'swap' });
 
 export const metadata: Metadata = { title: 'Generated Site', description: 'Website generated by AI' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html lang="en" className={\`dark \${GeistSans.variable} \${GeistMono.variable}\`} suppressHydrationWarning>
       <body className={cn(
         "min-h-screen bg-background font-sans antialiased",
-        geistSans.variable,
-        geistMono.variable
+        // These might be redundant if set on html tag, but kept for clarity
+        // GeistSans.variable,
+        // GeistMono.variable
       )}>
         {children}
         <Toaster />
@@ -430,23 +453,33 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     </html>
   );
 }`;
-  }
-   if (!finalOutput.codeSnippets['src/app/page.tsx']) {
-     console.warn("Essential file 'src/app/page.tsx' is missing in the generated blueprint. Adding fallback.");
-     finalOutput.codeSnippets['src/app/page.tsx'] = `import React from 'react';
+  ensureFileExists('src/app/layout.tsx', defaultLayoutTsx);
+
+
+  // Default page.tsx content
+  const defaultPageTsx = `import React from 'react';
+import { Button } from '@/components/ui/button'; // Example import
 
 export default function HomePage() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-24">
-      <h1 className="text-4xl font-bold mb-4 text-primary">Welcome</h1>
-      <p className="text-lg text-muted-foreground">Content generated by AI. Start building!</p>
+    <main className="flex min-h-screen flex-col items-center justify-center p-8 md:p-24">
+      <h1 className="text-3xl md:text-4xl font-bold mb-4 text-primary text-center">Welcome</h1>
+      <p className="text-base md:text-lg text-muted-foreground text-center mb-6">
+        This website was generated based on your prompt.
+      </p>
+      <Button>Example Button</Button>
     </main>
   );
 }`;
-   }
+  ensureFileExists('src/app/page.tsx', defaultPageTsx);
+  // --- End Fallback Generation ---
 
+  // Construct the final output object conforming to WebsiteBlueprintGenerationOutputSchema
+  const finalOutput: WebsiteBlueprintGenerationOutput = {
+    websiteStructure: output.websiteStructure,
+    codeSnippets: convertedCodeSnippets, // Use the converted record with fallbacks
+    previewHtml: output.previewHtml, // Include the preview HTML
+  };
 
   return finalOutput;
 });
-
-    
