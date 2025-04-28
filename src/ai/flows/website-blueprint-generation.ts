@@ -27,7 +27,7 @@ const AICodeSnippetSchema = z.object({
 const AIOutputSchema = z.object({
   websiteStructure: z.string().describe('A simple structure of the generated files (e.g., index.html, style.css, script.js) using markdown lists. Must accurately reflect the generated file paths in codeSnippets.'),
   codeSnippets: z.array(AICodeSnippetSchema).describe('An array of objects, each containing a `filePath` and its corresponding `codeContent`. CRITICAL: Must include **ALL** necessary files for a basic runnable website (index.html, style.css, script.js) based on the user prompt.'),
-  previewHtml: z.string().optional().describe('A self-contained HTML string representing a preview of the main HTML file (`index.html`), including styles applied from `style.css`. Should not include external scripts or complex JS interactions.')
+  previewHtml: z.string().optional().describe('A self-contained HTML string representing a visually accurate preview of the main HTML file (`index.html`), with styles from `style.css` embedded. Should not include external scripts or complex JS interactions.')
 }).describe('The structured output expected from the AI model.');
 
 
@@ -63,43 +63,10 @@ const prompt = ai.definePrompt({
   model: gemini15Flash, // Ensure this model is specified
   input: {
     schema: WebsiteBlueprintGenerationInputSchema,
-    // Added OpenAPI schema definition for better type enforcement by the model
-    // openapi: {
-    //   title: "WebsiteBlueprintGenerationInput",
-    //   description: "Input for generating a simple HTML/CSS/JS website blueprint.",
-    //   type: "object",
-    //   properties: {
-    //     prompt: { type: "string", description: "Detailed prompt for the website." }
-    //   },
-    //   required: ["prompt"]
-    // }
   },
   output: {
     schema: AIOutputSchema,
     format: 'json',
-    // Added OpenAPI schema definition for better output control
-    // openapi: {
-    //   title: "WebsiteBlueprintGenerationOutput",
-    //   description: "The generated website blueprint and preview.",
-    //   type: "object",
-    //   properties: {
-    //     websiteStructure: { type: "string", description: "Markdown structure of generated files." },
-    //     codeSnippets: {
-    //       type: "array",
-    //       description: "Array of code snippets (filePath, codeContent).",
-    //       items: {
-    //         type: "object",
-    //         properties: {
-    //           filePath: { type: "string", description: "e.g., index.html, style.css" },
-    //           codeContent: { type: "string", description: "The code." }
-    //         },
-    //         required: ["filePath", "codeContent"]
-    //       }
-    //     },
-    //     previewHtml: { type: "string", description: "Self-contained HTML preview of index.html.", nullable: true } // Mark as optional/nullable
-    //   },
-    //   required: ["websiteStructure", "codeSnippets"]
-    // }
   },
   prompt: `You are an expert web developer specializing in creating simple, clean websites using **HTML, CSS, and vanilla JavaScript**. Your task is to generate a **complete and runnable** website blueprint based **strictly** on the user's prompt.
 
@@ -139,11 +106,12 @@ const prompt = ai.definePrompt({
         *   Select DOM elements using methods like \`document.querySelector\` or \`document.getElementById\`.
         *   Add event listeners appropriately (\`element.addEventListener('click', ...)\`).
     *   **Runnable Code:** Prioritize generating code that is **immediately runnable** by opening the \`index.html\` file in a browser. Implement requested features simply and correctly.
-4.  **Generate HTML Preview:** Create a **self-contained HTML preview** string (\`previewHtml\`) based **only** on the content of \`index.html\` with the styles from \`style.css\` applied as inline \`<style>\` tags within the preview HTML's \`<head>\`.
-    *   The preview HTML should contain the full content of the generated \`index.html\`.
-    *   Inject the entire content of the generated \`style.css\` file into a \`<style>\` tag within the \`<head>\` of the preview HTML.
-    *   **Strictly No External Files:** Do not include \`<link rel="stylesheet" ...>\` or \`<script src="...">\` tags linking to external files in the *preview* HTML itself. The CSS must be inline within \`<style>\`, and the preview should generally avoid executing complex JS (though simple inline JS might be okay if absolutely necessary for basic layout rendering, but prefer CSS-only solutions).
-    *   If images are used, use placeholder URLs like \`https://picsum.photos/width/height\`.
+4.  **Generate HTML Preview:** Create a **visually accurate, self-contained HTML preview** string (\`previewHtml\`) based **only** on the content of \`index.html\` with the styles from \`style.css\` applied correctly.
+    *   The preview HTML should contain the full content of the generated \`index.html\`'s \`<body>\`.
+    *   **CRITICAL:** Inject the **entire content** of the generated \`style.css\` file into a **single \`<style>\` tag** within the \`<head>\` of the preview HTML.
+    *   **CRITICAL:** Ensure the preview HTML **does NOT contain** any \`<link rel="stylesheet" href="style.css">\` tag.
+    *   **CRITICAL:** Ensure the preview HTML **does NOT contain** any \`<script src="script.js">\` tag. The preview must render correctly without external JavaScript.
+    *   If images are used, use placeholder URLs like \`https://picsum.photos/width/height\`. The preview should focus on the static HTML structure and CSS styling.
 5.  **Self-Correction Checklist Before Outputting:**
     *   Does the generated code **directly address** the user's prompt requirements?
     *   Are **all three essential files** (\`index.html\`, \`style.css\`, \`script.js\` - even if empty) included in \`codeSnippets\`?
@@ -152,7 +120,7 @@ const prompt = ai.definePrompt({
     *   Is the JavaScript functional (if generated) and minimal?
     *   Is the code likely runnable by opening \`index.html\`?
     *   Does \`websiteStructure\` accurately list the generated files?
-    *   Is the \`previewHtml\` self-contained, with CSS in an inline \`<style>\` tag and based on \`index.html\`?
+    *   Is the \`previewHtml\` **self-contained**? Does it include the **full** \`style.css\` content within an inline \`<style>\` tag in the \`<head>\`? Are the external \`<link>\` and \`<script>\` tags **removed** from the preview? Does the preview accurately represent the visual appearance of index.html with styles applied?
     *   Is the output valid JSON according to the schema?
 6.  **Output Format:** Return the results as a valid JSON object matching the specified output schema:
     *   \`websiteStructure\`: Markdown string.
@@ -176,6 +144,26 @@ If prompt asks for a simple page with a heading:
     "codeContent": "// No JS needed for this simple example"
   }
 ]
+\`\`\`
+**Example previewHtml (Illustrative, matching above snippets):**
+\`\`\`html
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+  <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+  <title>My Site - Preview</title>
+  <style>
+    .main-heading {
+      color: blue;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1 class='main-heading'>Welcome</h1>
+</body>
+</html>
 \`\`\`
 `,
 });
@@ -321,36 +309,57 @@ console.log("Website script loaded.");
   // --- Generate or Refine Preview HTML ---
   let finalPreviewHtml = output.previewHtml; // Start with AI's preview if provided
 
-  // If AI didn't provide a preview OR if we want to ensure it's correct based on generated files:
+  // If AI provided a preview, use it but perform basic validation/cleaning
+  if (finalPreviewHtml) {
+      console.log("Using previewHtml provided by AI. Performing validation...");
+      // Ensure it's a full HTML document
+      if (!finalPreviewHtml.toLowerCase().includes('<html')) {
+          console.warn("AI previewHtml missing <html> tag. Wrapping.");
+          finalPreviewHtml = `<!DOCTYPE html><html><head><title>Preview</title></head><body>${finalPreviewHtml}</body></html>`;
+      }
+      // Attempt to remove external links and scripts if AI missed them
+      finalPreviewHtml = finalPreviewHtml.replace(/<link\s+rel=["']stylesheet["'][^>]*>/gi, '');
+      finalPreviewHtml = finalPreviewHtml.replace(/<script\s+src=["'][^"']+["'][^>]*><\/script>/gi, '');
+      // Ensure CSS is within a style tag (this is harder to reliably fix if AI failed)
+      if (!finalPreviewHtml.toLowerCase().includes('<style>')) {
+           console.warn("AI previewHtml might be missing embedded <style> tag. Trying fallback generation.");
+           finalPreviewHtml = undefined; // Force fallback generation
+      }
+  }
+
+  // Fallback Generation: If AI didn't provide a preview OR if cleaning indicated issues:
   if (!finalPreviewHtml && convertedCodeSnippets['index.html']) {
-      console.warn("AI did not provide previewHtml or it was empty. Generating fallback preview.");
+      console.warn("Generating fallback preview from generated files.");
       const htmlContent = convertedCodeSnippets['index.html'];
       const cssContent = convertedCodeSnippets['style.css'] || ''; // Use empty string if CSS is missing
 
-      // Basic injection of CSS into a style tag within the head of the HTML content
-      // This is a simplified approach; more robust parsing might be needed for complex cases
-      const headEndTag = '</head>';
-      const styleTag = `<style>\n${cssContent}\n</style>`;
+      // More robust approach: Create a new HTML structure for the preview
+      const titleMatch = htmlContent.match(/<title>(.*?)<\/title>/i);
+      const previewTitle = titleMatch ? titleMatch[1] + " - Preview" : "Website Preview";
 
-      // Find the end of the head tag and insert the style tag before it
-      const headIndex = htmlContent.toLowerCase().indexOf(headEndTag);
-      if (headIndex !== -1) {
-          finalPreviewHtml = htmlContent.slice(0, headIndex) + styleTag + htmlContent.slice(headIndex);
-          // Remove external stylesheet link and script tag from the preview
-          finalPreviewHtml = finalPreviewHtml.replace(/<link\s+rel="stylesheet"[^>]*>/gi, '');
-          finalPreviewHtml = finalPreviewHtml.replace(/<script\s+src="script.js"[^>]*><\/script>/gi, '');
-          console.log("Fallback preview generated successfully.");
-      } else {
-          // Fallback if </head> tag is missing (basic structure)
-          console.error("Could not find </head> tag in generated index.html to inject styles for preview.");
-          finalPreviewHtml = `<html><head><title>Preview</title>${styleTag}</head><body>${htmlContent}</body></html>`; // Basic wrapper
-      }
-  } else if (finalPreviewHtml) {
-      // Optional: Validate or clean up the AI-provided previewHtml if needed
-      console.log("Using previewHtml provided by AI.");
-  } else {
+      const bodyMatch = htmlContent.match(/<body[^>]*>([\s\S]*)<\/body>/i);
+      const bodyContent = bodyMatch ? bodyMatch[1] : htmlContent; // Fallback to full HTML if body tag not found
+
+      finalPreviewHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${previewTitle}</title>
+    <style>
+/* Embedded styles from style.css */
+${cssContent}
+    </style>
+</head>
+<body>
+    ${bodyContent}
+</body>
+</html>`;
+       console.log("Fallback preview generated successfully.");
+
+  } else if (!finalPreviewHtml) { // If AI didn't provide and index.html is missing
       console.error("Could not generate preview: index.html content is missing.");
-      finalPreviewHtml = "<p>Error: Preview could not be generated.</p>"; // Error preview
+      finalPreviewHtml = "<!DOCTYPE html><html><head><title>Preview Error</title></head><body><p>Error: Preview could not be generated because index.html is missing.</p></body></html>"; // Error preview
   }
   // --- End Preview HTML Generation ---
 
@@ -364,4 +373,3 @@ console.log("Website script loaded.");
 
   return finalOutput;
 });
-

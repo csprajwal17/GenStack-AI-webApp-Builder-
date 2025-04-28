@@ -39,7 +39,7 @@ const AICodeSnippetSchema = z.object({
 const AIOutputSchema = z.object({
   websiteStructure: z.string().describe('Updated markdown structure reflecting any file path changes (e.g., if a new JS file was added). Should match the file paths in the returned codeSnippets.'),
   codeSnippets: z.array(AICodeSnippetSchema).describe('**COMPLETE and updated** JSON array of *all* website files (index.html, style.css, script.js, and any new files), including unchanged ones, reflecting the modifications. CRITICAL: Return ALL files from the input `currentCodeSnippets` map, modified or not.'),
-  previewHtml: z.string().optional().describe('Updated self-contained HTML preview string for `index.html` **only if** its visual output is expected to change significantly due to the modifications. If updated, CSS from `style.css` MUST be included within an inline `<style>` tag.'),
+  previewHtml: z.string().optional().describe('Updated, self-contained HTML preview string for `index.html` **only if** its visual output is expected to change significantly due to the modifications. If updated, CSS from the *updated* `style.css` MUST be embedded within an inline `<style>` tag, and external `<link>`/`<script>` tags must be removed.'),
 }).describe('The raw structured output expected from the AI model after modification.');
 
 
@@ -74,45 +74,10 @@ const modifyCodePrompt = ai.definePrompt({
   model: gemini15Flash, // Ensure model is specified
   input: {
     schema: ModifyCodePromptInputSchema,
-    // openapi: {
-    //   title: "ModifyCodePromptInput",
-    //   description: "Input for modifying existing HTML/CSS/JS code.",
-    //   type: "object",
-    //   properties: {
-    //     originalPrompt: { type: "string" },
-    //     currentCodeSnippets: { type: "object" }, // Schema defined above, but object here
-    //     userFeedback: { type: "string" },
-    //     currentWebsiteStructure: { type: "string", nullable: true },
-    //     currentPreviewHtml: { type: "string", nullable: true },
-    //     stringifiedCodeSnippets: { type: "string" }
-    //   },
-    //   required: ["originalPrompt", "currentCodeSnippets", "userFeedback", "stringifiedCodeSnippets"]
-    // }
   },
   output: {
     schema: AIOutputSchema,
     format: 'json',
-    // openapi: {
-    //   title: "ModifyCodeAIOutput",
-    //   description: "The modified website blueprint and preview.",
-    //   type: "object",
-    //   properties: {
-    //     websiteStructure: { type: "string" },
-    //     codeSnippets: {
-    //       type: "array",
-    //       items: {
-    //          type: "object",
-    //          properties: {
-    //             filePath: { type: "string" },
-    //             codeContent: { type: "string" }
-    //          },
-    //          required: ["filePath", "codeContent"]
-    //        }
-    //     },
-    //     previewHtml: { type: "string", nullable: true }
-    //   },
-    //   required: ["websiteStructure", "codeSnippets"]
-    // }
   },
   prompt: `You are an expert web developer specializing in **HTML, CSS, and vanilla JavaScript**.
 You previously generated website code (index.html, style.css, script.js) based on an original prompt. The user now has feedback or wants modifications to the **existing code provided**.
@@ -164,12 +129,17 @@ You previously generated website code (index.html, style.css, script.js) based o
 4.  **Update Structure (if needed):** If file paths were added (e.g., a new JS file), update the simple markdown structure (\`websiteStructure\`) to accurately reflect the *new* complete file structure. Otherwise, return the original structure or omit if not provided initially.
 5.  **Update Preview (if needed):**
     *   Evaluate if modifications to \`index.html\` or \`style.css\` **significantly alter the visual output**.
-    *   If yes, regenerate the self-contained HTML preview (\`previewHtml\`) following the original guidelines: take the **full updated \`index.html\` code** and embed the **full updated \`style.css\` code** within a \`<style>\` tag in the \`<head>\`. Remove external \`<link>\` and \`<script>\` tags from the preview HTML itself. Use placeholder images.
+    *   If yes, regenerate the **visually accurate, self-contained HTML preview** (\`previewHtml\`) following these guidelines **strictly**:
+        *   Take the **full updated \`index.html\` code**.
+        *   Embed the **full updated \`style.css\` code** within a single inline \`<style>\` tag in the \`<head>\` of the preview HTML.
+        *   **CRITICAL:** Ensure the preview HTML **does NOT contain** any \`<link rel="stylesheet" href="style.css">\` tag.
+        *   **CRITICAL:** Ensure the preview HTML **does NOT contain** any \`<script src="script.js">\` tag. The preview must render correctly without external JavaScript.
+        *   Use placeholder images (\`https://picsum.photos/width/height\`).
     *   If no significant visual change, **omit** the \`previewHtml\` field in your JSON output.
 6.  **Output Format:** Return the **complete, updated** blueprint as a valid JSON object matching the specified output schema:
     *   \`websiteStructure\`: Updated markdown structure (only if file paths changed).
     *   \`codeSnippets\`: **JSON array** of objects (\`filePath\`, \`codeContent\`). **CRITICAL:** This array MUST contain **ALL** files from the input \`stringifiedCodeSnippets\` (usually index.html, style.css, script.js), including both modified and **unchanged** files, reflecting the complete codebase state after modifications. Do **NOT** omit unchanged files.
-    *   \`previewHtml\`: Optional updated self-contained HTML preview string (only include if regenerated due to significant visual changes).
+    *   \`previewHtml\`: Optional updated self-contained HTML preview string (only include if regenerated due to significant visual changes, following the strict guidelines above).
 
 **Self-Correction Checklist Before Outputting:**
 *   Did I modify the correct files (HTML, CSS, JS) based *only* on the feedback?
@@ -177,7 +147,7 @@ You previously generated website code (index.html, style.css, script.js) based o
 *   Is the CSS correct and responsive?
 *   Is the JS correct and functional (if modified/added)?
 *   Is the \`codeSnippets\` array **complete**, containing *all* original files (index.html, style.css, script.js), modified or unmodified?
-*   If \`previewHtml\` is included, does it contain the *full* modified HTML and the *full* modified CSS within an inline \`<style>\` tag? Are external links removed?
+*   If \`previewHtml\` is included: Is it self-contained? Does it include the **full updated** CSS in an inline \`<style>\` tag? Are external \`<link>\` and \`<script>\` tags **removed**? Does it accurately represent the visuals?
 *   Is the output valid JSON according to the schema?
 *   Does the \`websiteStructure\` accurately reflect the file paths in the returned \`codeSnippets\`?
 `,
@@ -326,38 +296,66 @@ console.log("Website script (modified) loaded.");
     // --- Generate or Refine Preview HTML ---
     let finalPreviewHtml = output.previewHtml; // Start with AI's potential preview
 
-    // If AI provided a preview, use it (trusting it followed instructions)
-    // Otherwise, if index.html content exists, generate the preview manually
-    if (finalPreviewHtml && finalPreviewHtml !== input.currentPreviewHtml) {
-         console.log("Using modified previewHtml provided by AI.");
-         // Optional: Add further validation/cleaning here if needed
-    } else if (!finalPreviewHtml && convertedCodeSnippets['index.html']) {
-        console.warn("AI did not provide an updated previewHtml or it was unchanged. Generating preview from modified files.");
-        const htmlContent = convertedCodeSnippets['index.html'];
-        const cssContent = convertedCodeSnippets['style.css'] || '';
-
-        const headEndTag = '</head>';
-        const styleTag = `<style>\n${cssContent}\n</style>`;
-        const headIndex = htmlContent.toLowerCase().indexOf(headEndTag);
-
-        if (headIndex !== -1) {
-            finalPreviewHtml = htmlContent.slice(0, headIndex) + styleTag + htmlContent.slice(headIndex);
-            // Clean up external links from the preview
-            finalPreviewHtml = finalPreviewHtml.replace(/<link\s+rel="stylesheet"[^>]*>/gi, '');
-            finalPreviewHtml = finalPreviewHtml.replace(/<script\s+src="[^"]*"[^>]*><\/script>/gi, ''); // Remove script tags too
-            console.log("Fallback preview generated successfully from modified files.");
-        } else {
-            console.error("Could not find </head> tag in modified index.html to inject styles for preview.");
-            finalPreviewHtml = `<html><head><title>Preview</title>${styleTag}</head><body>${htmlContent}</body></html>`;
+    // If AI provided a preview, use it but perform validation/cleaning
+    if (finalPreviewHtml) {
+        console.log("Using modified previewHtml provided by AI. Performing validation...");
+         // Ensure it's a full HTML document
+        if (!finalPreviewHtml.toLowerCase().includes('<html')) {
+            console.warn("AI previewHtml missing <html> tag. Wrapping.");
+            finalPreviewHtml = `<!DOCTYPE html><html><head><title>Preview</title></head><body>${finalPreviewHtml}</body></html>`;
         }
+        // Attempt to remove external links and scripts if AI missed them
+        finalPreviewHtml = finalPreviewHtml.replace(/<link\s+rel=["']stylesheet["'][^>]*>/gi, '');
+        finalPreviewHtml = finalPreviewHtml.replace(/<script\s+src=["'][^"']+["'][^>]*><\/script>/gi, '');
+        // Ensure CSS is within a style tag (this is harder to reliably fix if AI failed)
+        if (!finalPreviewHtml.toLowerCase().includes('<style>')) {
+             console.warn("AI previewHtml might be missing embedded <style> tag. Trying fallback generation.");
+             finalPreviewHtml = undefined; // Force fallback generation
+        } else if (finalPreviewHtml === input.currentPreviewHtml) {
+            // If the AI returned the *exact same* preview as the input, it likely didn't regenerate it when needed.
+            console.warn("AI returned the same previewHtml as input. Forcing fallback generation as a precaution.");
+            finalPreviewHtml = undefined; // Force fallback generation
+        }
+    }
+
+
+    // Fallback Generation: If AI didn't provide one, or cleaning indicated issues, OR if index/css exists.
+    // Always try to generate if the essential files exist, to ensure preview matches code.
+    if (!finalPreviewHtml && convertedCodeSnippets['index.html'] && convertedCodeSnippets['style.css'] !== undefined) {
+        console.warn("Generating fallback preview from modified files.");
+        const htmlContent = convertedCodeSnippets['index.html'];
+        const cssContent = convertedCodeSnippets['style.css'] || ''; // Use empty string if CSS is missing
+
+        // More robust approach: Create a new HTML structure for the preview
+        const titleMatch = htmlContent.match(/<title>(.*?)<\/title>/i);
+        const previewTitle = titleMatch ? titleMatch[1] + " - Preview" : "Website Preview";
+
+        const bodyMatch = htmlContent.match(/<body[^>]*>([\s\S]*)<\/body>/i);
+        const bodyContent = bodyMatch ? bodyMatch[1] : htmlContent; // Fallback to full HTML if body tag not found
+
+        finalPreviewHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${previewTitle}</title>
+    <style>
+/* Embedded styles from modified style.css */
+${cssContent}
+    </style>
+</head>
+<body>
+    ${bodyContent}
+</body>
+</html>`;
+        console.log("Fallback preview generated successfully from modified files.");
     } else if (input.currentPreviewHtml && !finalPreviewHtml){
-        // If AI didn't provide one, and we couldn't generate one, but there was an old one, keep the old one.
+        // If AI didn't provide one, and we couldn't generate one (e.g., missing index.html), but there was an old one, keep the old one.
         console.log("No new preview provided or generated, retaining previous preview.");
         finalPreviewHtml = input.currentPreviewHtml;
-    }
-     else {
-        console.error("Could not generate preview: index.html content might be missing or issue finding head tag.");
-         finalPreviewHtml = input.currentPreviewHtml ?? "<p>Error: Preview could not be generated.</p>"; // Keep old or show error
+    } else if (!finalPreviewHtml) {
+        console.error("Could not generate preview: index.html or style.css content might be missing.");
+        finalPreviewHtml = "<!DOCTYPE html><html><head><title>Preview Error</title></head><body><p>Error: Preview could not be generated.</p></body></html>"; // Keep old or show error
     }
      // --- End Preview HTML Generation ---
 
@@ -373,4 +371,3 @@ console.log("Website script (modified) loaded.");
     return finalOutput;
   }
 );
-
